@@ -130,8 +130,22 @@ app.MapGet("/api/health", () => Results.Ok(new
     status = "ok",
     service = "Squadov-Anime",
     source = "Shikimori",
+    desktopMode = isDesktopMode,
+    adblockProxyActive = DesktopAdBlockProxy.IsRunning,
     timestamp = DateTimeOffset.UtcNow
 }));
+
+app.MapGet("/api/adblock/status", () => Results.Ok(DesktopAdBlockProxy.GetStatus(isDesktopMode)));
+
+app.MapGet("/api/adblock/check", (string? host) =>
+{
+    var clean = (host ?? "").Trim();
+    return Results.Ok(new
+    {
+        host = clean,
+        blocked = !string.IsNullOrEmpty(clean) && DesktopAdBlockProxy.IsBlockedAdHost(clean)
+    });
+});
 
 app.MapGet("/site-logo", (HttpContext httpContext, IWebHostEnvironment env) =>
 {
@@ -4322,9 +4336,10 @@ app.MapGet("/api/probe", async (
 
 if (isDesktopMode)
 {
+    DesktopAdBlockProxy.Start();
     await app.StartAsync();
     var listenUrl = app.Urls.FirstOrDefault() ?? "http://127.0.0.1:5050";
-    var browserProcess = DesktopAppLauncher.LaunchAppWindow(listenUrl);
+    var browserProcess = DesktopAppLauncher.LaunchAppWindow(listenUrl, DesktopAdBlockProxy.Port);
 
     if (browserProcess is not null)
     {
@@ -4336,15 +4351,18 @@ if (isDesktopMode)
         if ((DateTimeOffset.UtcNow - launchedAt).TotalSeconds >= 1.5)
         {
             await app.StopAsync();
+            DesktopAdBlockProxy.Stop();
         }
         else
         {
             await app.WaitForShutdownAsync();
+            DesktopAdBlockProxy.Stop();
         }
     }
     else
     {
         await app.WaitForShutdownAsync();
+        DesktopAdBlockProxy.Stop();
     }
 }
 else
@@ -5846,20 +5864,20 @@ static class DesktopAppLauncher
         return 0;
     }
 
-    public static Process? LaunchAppWindow(string url)
+    public static Process? LaunchAppWindow(string url, int adblockProxyPort = 0)
     {
         var browserPath = FindChromiumBrowserPath();
         if (!string.IsNullOrEmpty(browserPath))
         {
             try
             {
-                var profileDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "SquadovAnime",
-                    "WebProfile");
+                var profileDir = GetProfileDir();
                 Directory.CreateDirectory(profileDir);
 
-                var args = $"--app=\"{url}\" --user-data-dir=\"{profileDir}\" --new-window --no-first-run --no-default-browser-check --window-size=1360,860";
+                var proxyArg = adblockProxyPort > 0
+                    ? $" --proxy-server=\"http://127.0.0.1:{adblockProxyPort}\" --proxy-bypass-list=\"<-loopback>;localhost;127.0.0.1\""
+                    : "";
+                var args = $"--app=\"{url}\" --user-data-dir=\"{profileDir}\" --new-window --no-first-run --no-default-browser-check --window-size=1360,860{proxyArg}";
                 return Process.Start(new ProcessStartInfo
                 {
                     FileName = browserPath,
@@ -5884,6 +5902,15 @@ static class DesktopAppLauncher
         return null;
     }
 
+
+    public static string GetProfileDir()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SquadovAnime",
+            "WebProfile");
+    }
+
     private static string? FindChromiumBrowserPath()
     {
         var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
@@ -5903,5 +5930,404 @@ static class DesktopAppLauncher
         };
 
         return candidates.FirstOrDefault(File.Exists);
+    }
+}
+
+static class DesktopAdBlockProxy
+{
+    private static readonly object LifecycleLock = new();
+    private static TcpListener? _listener;
+    private static CancellationTokenSource? _cts;
+    private static long _blockedCount;
+
+    public static bool IsRunning => _listener is not null;
+    public static int Port { get; private set; }
+
+    private static readonly HashSet<string> NeverBlockDomains = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "localhost",
+        "shikimori.one",
+        "shikimori.io",
+        "aniliberty.top",
+        "anilibria.tv",
+        "anilibria.top",
+        "libria.fun",
+        "cdnlibs.org",
+        "kodikapi.com",
+        "kodik-api.com",
+        "kodik.info",
+        "kodik.cc",
+        "kodik.biz",
+        "aniqit.com",
+        "aniboom.one",
+        "animego.org",
+        "animego.me",
+        "animevost.org",
+        "vost.pw",
+        "alloha.tv",
+        "jikan.moe",
+        "anilist.co",
+        "youtube.com",
+        "youtube-nocookie.com",
+        "youtu.be",
+        "googlevideo.com",
+        "ytimg.com",
+        "ggpht.com",
+        "jsdelivr.net",
+        "github.com",
+        "githubusercontent.com",
+        "microsoft.com",
+        "msedge.net",
+        "chromewebstore.google.com",
+        "chrome.google.com",
+        "gstatic.com"
+    };
+
+    private static readonly string[] BlockedDomains =
+    [
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "pagead2.googlesyndication.com",
+        "ads.youtube.com",
+        "google-analytics.com",
+        "googletagmanager.com",
+        "adnxs.com",
+        "adsrvr.org",
+        "adroll.com",
+        "amazon-adsystem.com",
+        "criteo.com",
+        "criteo.net",
+        "pubmatic.com",
+        "rubiconproject.com",
+        "openx.net",
+        "casalemedia.com",
+        "indexww.com",
+        "taboola.com",
+        "outbrain.com",
+        "mgid.com",
+        "adskeeper.com",
+        "adskeeper.co.uk",
+        "marketgid.com",
+        "popads.net",
+        "popcash.net",
+        "popmyads.com",
+        "propellerads.com",
+        "propellerclick.com",
+        "onclkds.com",
+        "adsterra.com",
+        "effectivegatecpm.com",
+        "highperformanceformat.com",
+        "exoclick.com",
+        "exosrv.com",
+        "realsrv.com",
+        "juicyads.com",
+        "trafficjunky.com",
+        "clickadu.com",
+        "hilltopads.net",
+        "hilltopads.com",
+        "adspyglass.com",
+        "pushground.com",
+        "evadav.com",
+        "galaksion.com",
+        "richpush.co",
+        "richads.com",
+        "an.yandex.ru",
+        "mc.yandex.ru",
+        "yandexadexchange.net",
+        "adfox.ru",
+        "ads.vk.com",
+        "ad.mail.ru",
+        "top-fwz1.mail.ru",
+        "admixer.net",
+        "admixer.ua",
+        "trafmag.com",
+        "adtelligent.com",
+        "bidswitch.net",
+        "smartadserver.com",
+        "smaato.net",
+        "teads.tv",
+        "spotxchange.com",
+        "springserve.com",
+        "betboom.ru",
+        "1xbet.com",
+        "1win.pro",
+        "mostbet.com",
+        "fonbet.ru",
+        "melbet.com",
+        "pin-up.ua",
+        "pin-up.ru",
+        "parimatch.com",
+        "vulkancasino.ua",
+        "cosmolot.ua"
+    ];
+
+    private static readonly HashSet<string> BlockedLabels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ads", "adserver", "adservice", "popunder", "clickunder", "vast", "prebid", "adsystem"
+    };
+
+    public static object GetStatus(bool desktopMode)
+    {
+        return new
+        {
+            desktopMode,
+            proxyActive = IsRunning,
+            enabled = true,
+            blockedCount = Interlocked.Read(ref _blockedCount)
+        };
+    }
+
+    public static void Start()
+    {
+        lock (LifecycleLock)
+        {
+            if (_listener is not null) return;
+            try
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                _listener = listener;
+                _cts = new CancellationTokenSource();
+                _ = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+            }
+            catch
+            {
+                _listener = null;
+                Port = 0;
+            }
+        }
+    }
+
+    public static void Stop()
+    {
+        lock (LifecycleLock)
+        {
+            try { _cts?.Cancel(); } catch { }
+            try { _listener?.Stop(); } catch { }
+            _cts = null;
+            _listener = null;
+            Port = 0;
+        }
+    }
+
+    public static bool IsBlockedAdHost(string rawHost)
+    {
+        if (string.IsNullOrWhiteSpace(rawHost))
+            return false;
+
+        var host = rawHost.Trim().Trim('[', ']').TrimEnd('.').ToLowerInvariant();
+        if (string.IsNullOrEmpty(host) || host == "localhost" || host == "127.0.0.1" || host == "::1")
+            return false;
+
+        foreach (var adDomain in BlockedDomains)
+        {
+            if (host == adDomain || host.EndsWith("." + adDomain, StringComparison.Ordinal))
+                return true;
+        }
+
+        foreach (var safeDomain in NeverBlockDomains)
+        {
+            if (host == safeDomain || host.EndsWith("." + safeDomain, StringComparison.Ordinal))
+                return false;
+        }
+
+        var parts = host.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2)
+        {
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                if (BlockedLabels.Contains(parts[i]))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task AcceptLoopAsync(TcpListener listener, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var client = await listener.AcceptTcpClientAsync(ct);
+                _ = Task.Run(() => HandleClientAsync(client, ct), ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                if (ct.IsCancellationRequested) break;
+            }
+        }
+    }
+
+    private static async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+    {
+        using (client)
+        {
+            try
+            {
+                client.NoDelay = true;
+                using var stream = client.GetStream();
+                var buffer = new byte[16384];
+                int totalRead = 0;
+                int headerEnd = -1;
+
+                while (totalRead < buffer.Length)
+                {
+                    int read = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), ct);
+                    if (read <= 0) return;
+                    totalRead += read;
+                    headerEnd = FindHeaderEnd(buffer, totalRead);
+                    if (headerEnd >= 0) break;
+                }
+
+                if (headerEnd < 0) return;
+
+                var headerText = Encoding.ASCII.GetString(buffer, 0, headerEnd);
+                var lines = headerText.Split(["\r\n"], StringSplitOptions.None);
+                if (lines.Length == 0) return;
+
+                var requestParts = lines[0].Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
+                if (requestParts.Length < 3) return;
+
+                var method = requestParts[0];
+                var target = requestParts[1];
+                var version = requestParts[2];
+
+                string host;
+                int port;
+                bool isConnect = string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase);
+
+                if (isConnect)
+                {
+                    ParseHostPort(target, 443, out host, out port);
+                }
+                else if (Uri.TryCreate(target, UriKind.Absolute, out var absUri))
+                {
+                    host = absUri.Host;
+                    port = absUri.Port > 0 ? absUri.Port : (absUri.Scheme == Uri.UriSchemeHttps ? 443 : 80);
+                }
+                else
+                {
+                    return;
+                }
+
+                if (string.IsNullOrEmpty(host) || port <= 0 || port > 65535)
+                    return;
+
+                if (IsBlockedAdHost(host))
+                {
+                    Interlocked.Increment(ref _blockedCount);
+                    var reply = isConnect
+                        ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        : "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    var replyBytes = Encoding.ASCII.GetBytes(reply);
+                    await stream.WriteAsync(replyBytes, ct);
+                    return;
+                }
+
+                using var remote = new TcpClient { NoDelay = true };
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(8));
+                await remote.ConnectAsync(host, port, connectCts.Token);
+                using var remoteStream = remote.GetStream();
+
+                if (isConnect)
+                {
+                    var okBytes = Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n");
+                    await stream.WriteAsync(okBytes, ct);
+                    int leftover = totalRead - (headerEnd + 4);
+                    if (leftover > 0)
+                    {
+                        await remoteStream.WriteAsync(buffer.AsMemory(headerEnd + 4, leftover), ct);
+                    }
+                }
+                else
+                {
+                    var rewrittenHeaders = RewriteForwardHttpHeader(method, target, version, lines);
+                    var reqHeaderBytes = Encoding.ASCII.GetBytes(rewrittenHeaders);
+                    await remoteStream.WriteAsync(reqHeaderBytes, ct);
+                    int leftover = totalRead - (headerEnd + 4);
+                    if (leftover > 0)
+                    {
+                        await remoteStream.WriteAsync(buffer.AsMemory(headerEnd + 4, leftover), ct);
+                    }
+                }
+
+                using var pipeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var t1 = stream.CopyToAsync(remoteStream, 32768, pipeCts.Token);
+                var t2 = remoteStream.CopyToAsync(stream, 32768, pipeCts.Token);
+                await Task.WhenAny(t1, t2);
+                pipeCts.Cancel();
+            }
+            catch
+            {
+                // Ignore client/socket disconnect
+            }
+        }
+    }
+
+    private static int FindHeaderEnd(byte[] buf, int len)
+    {
+        for (int i = 0; i <= len - 4; i++)
+        {
+            if (buf[i] == '\r' && buf[i + 1] == '\n' && buf[i + 2] == '\r' && buf[i + 3] == '\n')
+                return i;
+        }
+        return -1;
+    }
+
+    private static void ParseHostPort(string target, int defaultPort, out string host, out int port)
+    {
+        host = "";
+        port = defaultPort;
+        var trimmed = target.Trim();
+        if (trimmed.StartsWith('['))
+        {
+            var closeIdx = trimmed.IndexOf(']');
+            if (closeIdx > 0)
+            {
+                host = trimmed[1..closeIdx];
+                if (closeIdx + 2 < trimmed.Length && trimmed[closeIdx + 1] == ':' &&
+                    int.TryParse(trimmed[(closeIdx + 2)..], out var p6))
+                {
+                    port = p6;
+                }
+            }
+            return;
+        }
+
+        var colonIdx = trimmed.LastIndexOf(':');
+        if (colonIdx > 0 && int.TryParse(trimmed[(colonIdx + 1)..], out var p4))
+        {
+            host = trimmed[..colonIdx];
+            port = p4;
+        }
+        else
+        {
+            host = trimmed;
+        }
+    }
+
+    private static string RewriteForwardHttpHeader(string method, string target, string version, string[] lines)
+    {
+        var sb = new StringBuilder();
+        var pathAndQuery = Uri.TryCreate(target, UriKind.Absolute, out var u) ? u.PathAndQuery : target;
+        sb.Append(method).Append(' ').Append(pathAndQuery).Append(' ').Append(version).Append("\r\n");
+        for (int i = 1; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("Proxy-Connection:", StringComparison.OrdinalIgnoreCase))
+                continue;
+            sb.Append(lines[i]).Append("\r\n");
+        }
+        sb.Append("\r\n");
+        return sb.ToString();
     }
 }
