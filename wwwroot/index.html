@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Squadov-Anime — Каталог аниме Shikimori</title>
+  <link rel="icon" href="/site-logo" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand brand-link" href="/" id="brandHome">
+        <div class="brand-logo"><img src="/site-logo" alt="Squadov-Anime Logo" class="site-logo-img" /></div>
+        <div>
+          <div class="brand-name">Squadov-Anime</div>
+          <div class="brand-sub" data-i18n="brandSub">Каталог аниме из базы Shikimori + фильтры и просмотр</div>
+        </div>
+      </a>
+
+      <form class="search-form" id="searchForm">
+        <input
+          type="search"
+          id="searchInput"
+          class="search-input"
+          data-i18n-placeholder="searchPlaceholder"
+          placeholder="Поиск аниме по названию..."
+          autocomplete="off"
+        />
+        <button type="submit" class="btn btn-primary" data-i18n="searchBtn">Найти</button>
+      </form>
+
+      <div class="topbar-actions">
+        <div class="lang-switcher" id="langSwitcher" role="group" aria-label="Язык интерфейса">
+          <button type="button" class="lang-btn" data-lang="uk">UA</button>
+          <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        </div>
+
+        <!-- Задел под будущий раздел настроек: кнопка выбора плееров временно скрыта из интерфейса
+        <button type="button" class="btn btn-secondary" id="openSettingsBtn" data-i18n="settingsBtn">
+          ⚙ Плееры
+        </button>
+        -->
+      </div>
+    </div>
+
+    <div class="container filter-panel">
+      <div class="anime-filters" id="animeFilters">
+        <select id="kindSelect" class="select-control select-sm" aria-label="Формат">
+          <option value="" data-i18n="filterKindAll">Любой формат</option>
+          <option value="tv" data-i18n="filterKindTv">TV Сериал</option>
+          <option value="movie" data-i18n="filterKindMovie">Фильм</option>
+          <option value="ova" data-i18n="filterKindOva">OVA</option>
+          <option value="ona" data-i18n="filterKindOna">ONA</option>
+          <option value="special" data-i18n="filterKindSpecial">Спешл</option>
+        </select>
+
+        <select id="statusSelect" class="select-control select-sm" aria-label="Статус">
+          <option value="" data-i18n="filterStatusAll">Любой статус</option>
+          <option value="released" data-i18n="filterStatusReleased">Вышло</option>
+          <option value="ongoing" data-i18n="filterStatusOngoing">Онгоинг</option>
+          <option value="anons" data-i18n="filterStatusAnons">Анонс</option>
+        </select>
+
+        <select id="genreSelect" class="select-control select-sm" aria-label="Жанр">
+          <option value="" data-i18n="filterGenreAll">Все жанры</option>
+        </select>
+
+        <select id="scoreSelect" class="select-control select-sm" aria-label="Рейтинг">
+          <option value="" data-i18n="filterScoreAll">Любой рейтинг</option>
+          <option value="9">9+</option>
+          <option value="8">8+</option>
+          <option value="7">7+</option>
+          <option value="6">6+</option>
+        </select>
+
+        <input
+          type="number"
+          id="yearInput"
+          class="text-input input-sm year-input"
+          min="1960"
+          max="2030"
+          data-i18n-placeholder="filterYearPh"
+          placeholder="Год (напр. 2023)"
+        />
+
+        <select id="orderSelect" class="select-control select-sm" aria-label="Сортировка">
+          <option value="popularity" data-i18n="orderPopularity">По популярности</option>
+          <option value="ranked" data-i18n="orderRanked">По рейтингу</option>
+          <option value="aired_on" data-i18n="orderAired">По дате выхода</option>
+          <option value="name" data-i18n="orderName">По названию</option>
+          <option value="episodes" data-i18n="orderEpisodes">По числу серий</option>
+        </select>
+
+        <button type="button" class="btn btn-secondary btn-sm" id="resetFiltersBtn" data-i18n="resetFilters">Сбросить</button>
+      </div>
+
+      <div class="source-telemetry" id="sourceTelemetry">
+        Загрузка базы Shikimori...
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section id="catalogSection">
+      <div class="catalog-grid" id="catalogGrid"></div>
+      <div class="pagination" id="paginationBar">
+        <button class="btn btn-secondary" id="prevPageBtn" disabled data-i18n="prevPage">← Назад</button>
+        <span class="page-indicator" id="pageIndicator">Страница 1</span>
+        <button class="btn btn-secondary" id="nextPageBtn" data-i18n="nextPage">Далі →</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings & Custom Players Modal (reserved for future settings section) -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="modalTitle">Настройки внешних плееров</h3>
+        <button class="btn-icon" id="closeSettingsBtn" aria-label="Закрыть">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="settings-block">
+          <div class="settings-block-head">
+            <h4 data-i18n="configuredPlayersTitle">Подключённые источники</h4>
+            <div class="inline-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPlayersBtn" data-i18n="exportJson">Экспорт JSON</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="importPlayersBtn" data-i18n="importJson">Импорт JSON</button>
+              <input type="file" id="importPlayersFile" class="hidden" accept=".json,application/json" />
+            </div>
+          </div>
+          <div class="custom-players-list" id="settingsPlayerList"></div>
+        </div>
+
+        <form class="settings-block add-player-form" id="addPlayerForm">
+          <h4 data-i18n="addPlayerTitle">Добавить плеер / озвучку</h4>
+          <div class="form-grid">
+            <input type="text" id="newPlayerName" class="text-input" data-i18n-placeholder="namePh" required />
+            <select id="newPlayerType" class="select-control">
+              <option value="iframe">Iframe Embed</option>
+              <option value="hls">HLS (.m3u8)</option>
+              <option value="video">HTML5 Video (MP4/WebM)</option>
+            </select>
+            <select id="newPlayerLangTag" class="select-control" aria-label="Язык озвучки">
+              <option value="UA">UA</option>
+              <option value="RU" selected>RU</option>
+              <option value="SUB">SUB</option>
+              <option value="EN">EN</option>
+              <option value="RAW">RAW</option>
+            </select>
+            <input type="text" id="newPlayerQuality" class="text-input" data-i18n-placeholder="qualityPh" value="1080p" />
+            <input type="text" id="newPlayerAudio" class="text-input" data-i18n-placeholder="audioPh" value="Субтитры / Дубляж" />
+          </div>
+          <input
+            type="text"
+            id="newPlayerTemplate"
+            class="text-input full-width"
+            data-i18n-placeholder="templatePh"
+            required
+          />
+          <p class="field-hint">
+            <code>{shikiId}</code>, <code>{malId}</code>, <code>{title}</code>, <code>{enTitle}</code>, <code>{episode}</code>, <code>{season}</code>
+          </p>
+          <button type="submit" class="btn btn-primary btn-sm" data-i18n="addPlayerSubmit">Добавить источник</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

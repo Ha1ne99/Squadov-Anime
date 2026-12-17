@@ -1,0 +1,32 @@
+# Build outputs & .NET artifacts
+bin/
+obj/
+publish/
+out/
+*.dll
+*.pdb
+*.exe
+
+# IDE / Editors
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln.docstates
+
+# Local backups & logs
+backup/
+*.log
+
+# Local secrets / overrides
+appsettings.Local.json
+appsettings.*.local.json
+appsettings.Development.json
+.env
+.env.*
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store

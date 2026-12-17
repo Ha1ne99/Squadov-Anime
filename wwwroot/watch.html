@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Squadov-Anime — Просмотр аниме</title>
+  <link rel="icon" href="/site-logo" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand brand-link" href="/">
+        <div class="brand-logo"><img src="/site-logo" alt="Squadov-Anime Logo" class="site-logo-img" /></div>
+        <div>
+          <div class="brand-name">Squadov-Anime</div>
+          <div class="brand-sub" data-i18n="brandSub">Каталог аниме из базы Shikimori + фильтры и просмотр</div>
+        </div>
+      </a>
+
+      <div class="topbar-actions">
+        <a href="/" class="btn btn-secondary" data-i18n="backCatalog">← К каталогу</a>
+        <div class="lang-switcher" id="langSwitcher" role="group" aria-label="Язык интерфейса">
+          <button type="button" class="lang-btn" data-lang="uk">UA</button>
+          <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        </div>
+        <!-- Задел под будущий раздел настроек: кнопка выбора плееров временно скрыта из интерфейса
+        <button type="button" class="btn btn-secondary" id="openSettingsBtn" data-i18n="settingsBtn">
+          ⚙ Плееры
+        </button>
+        -->
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <div id="watchLoading" class="muted" data-i18n="loadingTitle">Загрузка аниме по ID...</div>
+    <div id="watchError" class="muted hidden"></div>
+
+    <section id="watchSection" class="watch-section hidden">
+      <div class="watch-header">
+        <a class="btn btn-secondary" href="/" data-i18n="backCatalog">← К каталогу</a>
+        <div class="watch-badges" id="watchBadges"></div>
+      </div>
+
+      <div id="watchBanner" class="watch-banner hidden">
+        <img id="watchBannerImg" class="watch-banner-img" src="" alt="" referrerpolicy="no-referrer" />
+      </div>
+
+      <div class="watch-hero">
+        <img id="watchPoster" class="watch-poster" src="" alt="Постер" referrerpolicy="no-referrer" />
+        <div class="watch-meta">
+          <h1 id="watchTitle" class="watch-title"></h1>
+          <div id="watchOriginal" class="watch-original"></div>
+          <div id="watchStats" class="watch-stats"></div>
+          <div id="watchGenres" class="watch-genres"></div>
+          <p id="watchDesc" class="watch-desc"></p>
+          <div id="watchRelations" class="watch-relations hidden"></div>
+          <div id="watchIds" class="watch-ids"></div>
+        </div>
+      </div>
+
+      <div class="player-panel">
+        <div class="player-panel-top">
+          <div class="player-panel-heading">
+            <h2 data-i18n="playerHeading">Внешний плеер</h2>
+            <span class="muted" data-i18n="playerSub">Универсальный шаблон watch.html?id=... — озвучка и задержка</span>
+          </div>
+          <div class="player-panel-actions">
+            <span class="resume-badge hidden" id="resumeBadge"></span>
+            <button class="btn btn-secondary btn-sm" id="recheckPingBtn" data-i18n="recheckPing">↻ Обновить задержку</button>
+            <button class="btn btn-secondary btn-sm" id="managePlayersInlineBtn" data-i18n="addPlayerInline">+ Добавить плеер</button>
+          </div>
+        </div>
+
+        <!-- Source switcher tabs: Main HLS, Fallback Iframe, + Custom Players from localStorage -->
+        <div class="source-tabs" id="sourceTabs"></div>
+
+        <!-- Quality selector for HLS mode (1080p / 720p / 480p) -->
+        <div class="quality-bar hidden" id="qualityBar">
+          <span class="muted" data-i18n="qualityLabel">Качество:</span>
+          <div class="quality-pills" id="qualityPills"></div>
+        </div>
+
+        <!-- Player viewport -->
+        <div class="player-viewport-wrap">
+          <div class="player-viewport" id="playerViewport"></div>
+        </div>
+
+        <!-- Telemetry strip -->
+        <div class="telemetry-strip" id="activeTelemetry"></div>
+
+        <!-- Episode buttons grid -->
+        <div class="episodes-section hidden" id="episodesSection">
+          <div class="episodes-header">
+            <h3 data-i18n="episodesHeading">Список серий</h3>
+          </div>
+          <div class="episodes-grid" id="episodesGrid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings & Custom Players Modal (reserved for future settings section) -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 data-i18n="modalTitle">Настройки внешних плееров</h3>
+        <button class="btn-icon" id="closeSettingsBtn" aria-label="Закрыть">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="settings-block">
+          <div class="settings-block-head">
+            <h4 data-i18n="configuredPlayersTitle">Подключённые источники</h4>
+            <div class="inline-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="exportPlayersBtn" data-i18n="exportJson">Экспорт JSON</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="importPlayersBtn" data-i18n="importJson">Импорт JSON</button>
+              <input type="file" id="importPlayersFile" class="hidden" accept=".json,application/json" />
+            </div>
+          </div>
+          <div class="custom-players-list" id="settingsPlayerList"></div>
+        </div>
+
+        <form class="settings-block add-player-form" id="addPlayerForm">
+          <h4 data-i18n="addPlayerTitle">Добавить плеер / озвучку</h4>
+          <div class="form-grid">
+            <input type="text" id="newPlayerName" class="text-input" data-i18n-placeholder="namePh" required />
+            <select id="newPlayerType" class="select-control">
+              <option value="iframe">Iframe Embed</option>
+              <option value="hls">HLS (.m3u8)</option>
+              <option value="video">HTML5 Video (MP4/WebM)</option>
+            </select>
+            <select id="newPlayerLangTag" class="select-control" aria-label="Язык озвучки">
+              <option value="UA">UA</option>
+              <option value="RU" selected>RU</option>
+              <option value="SUB">SUB</option>
+              <option value="EN">EN</option>
+              <option value="RAW">RAW</option>
+            </select>
+            <input type="text" id="newPlayerQuality" class="text-input" data-i18n-placeholder="qualityPh" value="1080p" />
+            <input type="text" id="newPlayerAudio" class="text-input" data-i18n-placeholder="audioPh" value="Субтитры / Дубляж" />
+          </div>
+          <input
+            type="text"
+            id="newPlayerTemplate"
+            class="text-input full-width"
+            data-i18n-placeholder="templatePh"
+            required
+          />
+          <p class="field-hint">
+            <code>{shikiId}</code>, <code>{malId}</code>, <code>{kpId}</code>, <code>{imdbId}</code>, <code>{title}</code>, <code>{enTitle}</code>, <code>{episode}</code>, <code>{season}</code>
+          </p>
+          <button type="submit" class="btn btn-primary btn-sm" data-i18n="addPlayerSubmit">Добавить источник</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/watch.js"></script>
+</body>
+</html>

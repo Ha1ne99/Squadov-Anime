@@ -1,0 +1,65 @@
+[
+  {
+    "id": "aniliberty-original",
+    "name": "AniLiberty (Оригинальный плеер)",
+    "lang": "RU",
+    "type": "hls",
+    "playerMode": "native",
+    "enabled": true
+  },
+  {
+    "id": "aniliberty-hls",
+    "name": "AniLiberty (Наш плеер 4K)",
+    "lang": "RU",
+    "type": "hls",
+    "playerMode": "custom",
+    "enabled": true
+  },
+  {
+    "id": "kodik-all",
+    "name": "Все озвучки (Kodik)",
+    "lang": "RU",
+    "type": "iframe",
+    "urlTemplate": "/api/player/kodik?shikiId={shikiId}",
+    "enabled": true
+  },
+  {
+    "id": "alloha",
+    "name": "Alloha (1080p / Озвучки)",
+    "lang": "RU",
+    "type": "iframe",
+    "urlTemplate": "/api/player/alloha?shikiId={shikiId}&kpId={kpId}&imdbId={imdbId}&title={title}",
+    "enabled": true
+  },
+  {
+    "id": "aniboom",
+    "name": "Aniboom (1080p / Озвучки)",
+    "lang": "RU",
+    "type": "iframe",
+    "urlTemplate": "/api/player/aniboom?shikiId={shikiId}&title={title}",
+    "enabled": true
+  },
+  {
+    "id": "animevost-direct",
+    "name": "AnimeVost (Прямой поток)",
+    "lang": "RU",
+    "type": "iframe",
+    "urlTemplate": "/api/player/animevost?title={title}",
+    "enabled": true
+  },
+  {
+    "id": "trailer-yt",
+    "name": "Трейлер (YouTube)",
+    "lang": "SUB",
+    "type": "trailer",
+    "enabled": true
+  },
+  {
+    "id": "custom-template-example",
+    "name": "Шаблон внешнего плеера (UA/RU)",
+    "lang": "UA",
+    "type": "iframe",
+    "urlTemplate": "",
+    "enabled": false
+  }
+]
