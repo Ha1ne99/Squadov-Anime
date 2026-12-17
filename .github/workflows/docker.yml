@@ -31,6 +31,6 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/squadov-anime:latest
+          tags: ghcr.io/ha1ne99/squadov-anime:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
