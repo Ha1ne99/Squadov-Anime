@@ -3,14 +3,6 @@ name: Build Windows Desktop App (.exe)
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'Program.cs'
-      - 'SquadovFilms.csproj'
-      - 'appsettings.json'
-      - 'Logo.png'
-      - 'wwwroot/**'
-      - '.github/workflows/desktop-release.yml'
-  push:
     tags: [ 'v*' ]
   workflow_dispatch:
 
