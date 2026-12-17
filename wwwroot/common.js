@@ -1,6 +1,8 @@
 (() => {
   const STORAGE_PLAYERS_KEY = "squadov_anime_players_v1";
   const STORAGE_LANG_KEY = "squadov_anime_lang_v1";
+  const STORAGE_THEME_KEY = "squadov_anime_theme_v1";
+  const VALID_THEMES = ["standard", "winter", "sakura", "oled"];
 
   const I18N = {
     uk: {
@@ -151,7 +153,12 @@
       statusAnons: "Анонс",
       announcedTitle: "Аніме у статусі «Анонс»",
       announcedNoTrailerDesc: "Тайтл ще не вийшов — озвучок і серій фізично не може бути. Офіційний трейлер поки не знайдено.",
-      loadingTrailer: "Пошук офіційного трейлера..."
+      loadingTrailer: "Пошук офіційного трейлера...",
+      themeStandard: "Стандарт",
+      themeWinter: "❄ Зима",
+      themeSakura: "🌸 Сакура",
+      themeOled: "OLED",
+      githubTitle: "Репозиторій на GitHub"
     },
     ru: {
       brandSub: "Каталог аниме из базы Shikimori + фильтры и просмотр",
@@ -301,7 +308,12 @@
       statusAnons: "Анонс",
       announcedTitle: "Аниме в статусе «Анонс»",
       announcedNoTrailerDesc: "Тайтл ещё не вышел — озвучек и серий физически не может быть. Официальный трейлер пока не найден.",
-      loadingTrailer: "Поиск официального трейлера..."
+      loadingTrailer: "Поиск официального трейлера...",
+      themeStandard: "Стандарт",
+      themeWinter: "❄ Зима",
+      themeSakura: "🌸 Сакура",
+      themeOled: "OLED",
+      githubTitle: "Репозиторий на GitHub"
     },
     en: {
       brandSub: "Shikimori anime catalog + filters & watch template",
@@ -451,7 +463,12 @@
       statusAnons: "Announced",
       announcedTitle: "Title Status: Announced",
       announcedNoTrailerDesc: "This anime has not aired yet — dubbed episodes cannot physically exist. No official trailer was found yet.",
-      loadingTrailer: "Checking for official trailer..."
+      loadingTrailer: "Checking for official trailer...",
+      themeStandard: "Default",
+      themeWinter: "❄ Winter",
+      themeSakura: "🌸 Sakura",
+      themeOled: "OLED",
+      githubTitle: "GitHub Repository"
     }
   };
 
@@ -480,6 +497,10 @@
     for (const node of document.querySelectorAll("[data-i18n-placeholder]")) {
       const key = node.getAttribute("data-i18n-placeholder");
       if (key) node.placeholder = t(lang, key);
+    }
+    for (const node of document.querySelectorAll("[data-i18n-title]")) {
+      const key = node.getAttribute("data-i18n-title");
+      if (key) node.title = t(lang, key);
     }
   }
 
@@ -823,10 +844,107 @@
     }
   }
 
+  function loadTheme() {
+    try {
+      const saved = localStorage.getItem(STORAGE_THEME_KEY);
+      if (saved && VALID_THEMES.includes(saved)) return saved;
+    } catch {
+      // ignore
+    }
+    return "standard";
+  }
+
+  function saveTheme(theme) {
+    const clean = VALID_THEMES.includes(theme) ? theme : "standard";
+    try {
+      localStorage.setItem(STORAGE_THEME_KEY, clean);
+    } catch {
+      // ignore
+    }
+  }
+
+  function renderThemeParticles(theme) {
+    if (!document.body) return;
+    let fx = document.getElementById("sfThemeFx");
+    if (theme !== "winter" && theme !== "sakura") {
+      if (fx) fx.remove();
+      return;
+    }
+
+    if (!fx) {
+      fx = document.createElement("div");
+      fx.id = "sfThemeFx";
+      fx.className = "sf-theme-fx";
+      fx.setAttribute("aria-hidden", "true");
+      document.body.appendChild(fx);
+    }
+
+    if (fx.dataset.fxTheme === theme) return;
+    fx.dataset.fxTheme = theme;
+    fx.innerHTML = "";
+
+    const count = theme === "winter" ? 24 : 18;
+    const cls = theme === "winter" ? "sf-flake" : "sf-petal";
+    for (let i = 0; i < count; i++) {
+      const p = document.createElement("span");
+      p.className = cls;
+      const left = ((i * 37 + 11) % 98) + 1;
+      const size = theme === "winter" ? 4 + (i % 5) * 1.6 : 9 + (i % 5) * 2.2;
+      const dur = theme === "winter" ? 8 + (i % 6) * 1.8 : 9 + (i % 6) * 2.0;
+      const delay = -((i * 1.37) % dur);
+      const drift = ((i % 2 === 0 ? 1 : -1) * (18 + (i % 4) * 12));
+      p.style.left = `${left}%`;
+      p.style.setProperty("--sf-size", `${size}px`);
+      p.style.setProperty("--sf-dur", `${dur}s`);
+      p.style.setProperty("--sf-delay", `${delay.toFixed(2)}s`);
+      p.style.setProperty("--sf-drift", `${drift}px`);
+      fx.appendChild(p);
+    }
+  }
+
+  function applyTheme(theme) {
+    const clean = VALID_THEMES.includes(theme) ? theme : "standard";
+    document.documentElement.dataset.theme = clean;
+    for (const btn of document.querySelectorAll("#themeSwitcher .theme-btn")) {
+      btn.classList.toggle("active", btn.dataset.theme === clean);
+    }
+    renderThemeParticles(clean);
+    return clean;
+  }
+
+  function initThemeSwitcher() {
+    const current = applyTheme(loadTheme());
+    const switcher = document.getElementById("themeSwitcher");
+    if (switcher && !switcher.dataset.bound) {
+      switcher.dataset.bound = "1";
+      switcher.addEventListener("click", (e) => {
+        const btn = e.target.closest(".theme-btn");
+        if (!btn) return;
+        const next = btn.dataset.theme;
+        if (!VALID_THEMES.includes(next)) return;
+        saveTheme(next);
+        applyTheme(next);
+      });
+    }
+    return current;
+  }
+
+  // Apply saved theme immediately to avoid flash on paint
+  applyTheme(loadTheme());
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initThemeSwitcher, { once: true });
+  } else {
+    initThemeSwitcher();
+  }
+
   window.SFCommon = {
     I18N,
     loadLang,
     saveLang,
+    loadTheme,
+    saveTheme,
+    applyTheme,
+    initThemeSwitcher,
     t,
     applyI18nToDom,
     loadPlayers,
