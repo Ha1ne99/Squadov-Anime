@@ -9,7 +9,30 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 
-var builder = WebApplication.CreateBuilder(args);
+var contentRoot = Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot"))
+    ? AppContext.BaseDirectory
+    : Directory.GetCurrentDirectory();
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = contentRoot
+});
+
+bool isDesktopMode = OperatingSystem.IsWindows() &&
+    !args.Any(a => a.Equals("--server", StringComparison.OrdinalIgnoreCase) ||
+                   a.Equals("--headless", StringComparison.OrdinalIgnoreCase) ||
+                   a.StartsWith("--urls", StringComparison.OrdinalIgnoreCase)) &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")) &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")) &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PORT")) &&
+    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"));
+
+if (isDesktopMode)
+{
+    var chosenPort = DesktopAppLauncher.PickLocalPort(5050);
+    builder.WebHost.UseUrls($"http://127.0.0.1:{chosenPort}");
+}
 
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient("ShikimoriClient", client =>
@@ -4297,7 +4320,37 @@ app.MapGet("/api/probe", async (
     }
 });
 
-app.Run();
+if (isDesktopMode)
+{
+    await app.StartAsync();
+    var listenUrl = app.Urls.FirstOrDefault() ?? "http://127.0.0.1:5050";
+    var browserProcess = DesktopAppLauncher.LaunchAppWindow(listenUrl);
+
+    if (browserProcess is not null)
+    {
+        var launchedAt = DateTimeOffset.UtcNow;
+        await browserProcess.WaitForExitAsync();
+
+        // If browser opened its own dedicated --app window (didn't just hand off to an existing process in <1.5s),
+        // stop the local server automatically when the user closes the window.
+        if ((DateTimeOffset.UtcNow - launchedAt).TotalSeconds >= 1.5)
+        {
+            await app.StopAsync();
+        }
+        else
+        {
+            await app.WaitForShutdownAsync();
+        }
+    }
+    else
+    {
+        await app.WaitForShutdownAsync();
+    }
+}
+else
+{
+    app.Run();
+}
 
 static async Task<(List<AnimeItem> Items, SourceFetchReport Report)> FetchShikimoriCatalogAsync(
     HttpClient client,
@@ -5769,5 +5822,86 @@ static class FallbackCatalog
             Genres = tr.Genres,
             Description = tr.Description
         };
+    }
+}
+
+static class DesktopAppLauncher
+{
+    public static int PickLocalPort(int preferredPort)
+    {
+        for (int port = preferredPort; port < preferredPort + 10; port++)
+        {
+            try
+            {
+                using var listener = new TcpListener(IPAddress.Loopback, port);
+                listener.Start();
+                listener.Stop();
+                return port;
+            }
+            catch
+            {
+                // Port already in use, try next
+            }
+        }
+        return 0;
+    }
+
+    public static Process? LaunchAppWindow(string url)
+    {
+        var browserPath = FindChromiumBrowserPath();
+        if (!string.IsNullOrEmpty(browserPath))
+        {
+            try
+            {
+                var profileDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "SquadovAnime",
+                    "WebProfile");
+                Directory.CreateDirectory(profileDir);
+
+                var args = $"--app=\"{url}\" --user-data-dir=\"{profileDir}\" --new-window --no-first-run --no-default-browser-check --window-size=1360,860";
+                return Process.Start(new ProcessStartInfo
+                {
+                    FileName = browserPath,
+                    Arguments = args,
+                    UseShellExecute = false
+                });
+            }
+            catch
+            {
+                // Fall back to default shell URL launch below
+            }
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+            // Ignore shell open failure
+        }
+        return null;
+    }
+
+    private static string? FindChromiumBrowserPath()
+    {
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        var candidates = new[]
+        {
+            Path.Combine(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(localApp, "Microsoft", "Edge", "Application", "msedge.exe"),
+            Path.Combine(pf, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(localApp, "Google", "Chrome", "Application", "chrome.exe"),
+            Path.Combine(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+            Path.Combine(localApp, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")
+        };
+
+        return candidates.FirstOrDefault(File.Exists);
     }
 }

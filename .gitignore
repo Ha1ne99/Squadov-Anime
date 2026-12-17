@@ -3,6 +3,8 @@ bin/
 obj/
 publish/
 out/
+dist/
+*.zip
 *.dll
 *.pdb
 *.exe
