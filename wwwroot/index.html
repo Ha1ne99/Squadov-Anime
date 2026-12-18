@@ -197,7 +197,7 @@
 
   <!-- Local Anime Lists Modal -->
   <div class="modal-backdrop hidden" id="listsModal">
-    <div class="modal-card modal-card-wide">
+    <div class="modal-card modal-card-xl">
       <div class="modal-header">
         <h3 data-i18n="listsModalTitle">Мои локальные списки</h3>
         <button class="btn-icon" id="closeListsBtn" aria-label="Закрыть">✕</button>
@@ -217,31 +217,49 @@
           <div class="lists-quick-pills" id="listsQuickAddPills"></div>
         </div>
 
-        <form class="lists-create-form" id="createListForm">
-          <input type="text" id="newListNameInput" class="text-input input-sm" maxlength="60" data-i18n-placeholder="createListPh" placeholder="Название своего списка..." required />
-          <button type="submit" class="btn btn-primary btn-sm" data-i18n="createListBtn">+ Создать</button>
-        </form>
-
-        <div class="source-tabs lists-tabs" id="listsTabs"></div>
-
-        <div class="lists-active-bar">
-          <div class="lists-active-title-wrap">
-            <strong class="lists-active-name" id="listsActiveName"></strong>
-            <span class="muted" id="listsActiveCount"></span>
-            <form class="lists-rename-form hidden" id="listsRenameForm">
-              <input type="text" id="listsRenameInput" class="text-input input-sm" maxlength="60" required />
-              <button type="submit" class="btn btn-primary btn-sm" data-i18n="saveBtn">Сохранить</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="listsRenameCancelBtn" data-i18n="cancelBtn">Отмена</button>
+        <div class="lists-workspace">
+          <aside class="lists-sidebar">
+            <div class="lists-sidebar-title" data-i18n="listsSidebarTitle">Списки</div>
+            <div class="lists-sidebar-list" id="listsTabs"></div>
+            <button type="button" class="btn btn-secondary btn-sm lists-create-toggle-btn" id="listsCreateToggleBtn" data-i18n="createListOpenBtn">+ Создать список</button>
+            <form class="lists-create-form hidden" id="createListForm">
+              <input type="text" id="newListNameInput" class="text-input input-sm" maxlength="60" data-i18n-placeholder="createListPh" placeholder="Название своего списка..." required />
+              <div class="lists-create-actions">
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="createListBtn">Создать</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="listsCreateCancelBtn" data-i18n="cancelBtn">Отмена</button>
+              </div>
             </form>
-          </div>
-          <div class="inline-row">
-            <button type="button" class="btn btn-secondary btn-sm" id="listsRenameBtn" data-i18n="renameListBtn">Переименовать</button>
-            <button type="button" class="btn btn-secondary btn-sm lists-delete-btn hidden" id="listsDeleteBtn" data-i18n="deleteListBtn">Удалить список</button>
+          </aside>
+
+          <div class="lists-main-col">
+            <div class="lists-search-row">
+              <div class="lists-search-box">
+                <span class="lists-search-icon" aria-hidden="true">🔍</span>
+                <input type="search" id="listsSearchInput" class="text-input lists-search-input" data-i18n-placeholder="listsSearchPh" placeholder="Поиск аниме в выбранном списке..." autocomplete="off" />
+                <button type="button" class="btn-icon lists-search-clear hidden" id="listsSearchClearBtn" aria-label="Очистить">✕</button>
+              </div>
+            </div>
+
+            <div class="lists-active-bar">
+              <div class="lists-active-title-wrap">
+                <strong class="lists-active-name" id="listsActiveName"></strong>
+                <span class="muted" id="listsActiveCount"></span>
+                <form class="lists-rename-form hidden" id="listsRenameForm">
+                  <input type="text" id="listsRenameInput" class="text-input input-sm" maxlength="60" required />
+                  <button type="submit" class="btn btn-primary btn-sm" data-i18n="saveBtn">Сохранить</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="listsRenameCancelBtn" data-i18n="cancelBtn">Отмена</button>
+                </form>
+              </div>
+              <div class="inline-row">
+                <button type="button" class="btn btn-secondary btn-sm" id="listsRenameBtn" data-i18n="renameListBtn">Переименовать</button>
+                <button type="button" class="btn btn-secondary btn-sm lists-delete-btn hidden" id="listsDeleteBtn" data-i18n="deleteListBtn">Удалить список</button>
+              </div>
+            </div>
+
+            <div class="lists-feedback hidden" id="listsModalFeedback"></div>
+            <div class="lists-items-container" id="listsItemsContainer"></div>
           </div>
         </div>
-
-        <div class="lists-feedback hidden" id="listsModalFeedback"></div>
-        <div class="lists-items-container" id="listsItemsContainer"></div>
       </div>
     </div>
   </div>

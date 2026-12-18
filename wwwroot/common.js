@@ -183,7 +183,16 @@
       importListsSuccess: "Списки успішно імпортовано",
       importListsError: "Помилка читання JSON файлу списків",
       listErrorPrefix: "Помилка:",
-      newListQuickBtn: "+ Свій список"
+      newListQuickBtn: "+ Свій список",
+      listsSidebarTitle: "Списки",
+      createListOpenBtn: "+ Створити список",
+      listsSearchPh: "Пошук аніме у вибраному списку...",
+      listsSearchEmpty: "За цим запитом у списку нічого не знайдено.",
+      colAnime: "Аніме",
+      colInfo: "Формат / Серії",
+      colScore: "Рейтинг",
+      colNote: "Нотатка",
+      colActions: "Список / Дії"
     },
     ru: {
       brandSub: "Каталог аниме из базы Shikimori + фильтры и просмотр",
@@ -362,7 +371,16 @@
       importListsSuccess: "Списки успешно импортированы",
       importListsError: "Ошибка чтения JSON файла списков",
       listErrorPrefix: "Ошибка:",
-      newListQuickBtn: "+ Свой список"
+      newListQuickBtn: "+ Свой список",
+      listsSidebarTitle: "Списки",
+      createListOpenBtn: "+ Создать список",
+      listsSearchPh: "Поиск аниме в выбранном списке...",
+      listsSearchEmpty: "По этому запросу в списке ничего не найдено.",
+      colAnime: "Аниме",
+      colInfo: "Формат / Серии",
+      colScore: "Рейтинг",
+      colNote: "Заметка",
+      colActions: "Список / Действия"
     },
     en: {
       brandSub: "Shikimori anime catalog + filters & watch template",
@@ -541,7 +559,16 @@
       importListsSuccess: "Lists imported successfully",
       importListsError: "Failed to parse lists JSON file",
       listErrorPrefix: "Error:",
-      newListQuickBtn: "+ Custom list"
+      newListQuickBtn: "+ Custom list",
+      listsSidebarTitle: "Lists",
+      createListOpenBtn: "+ Create list",
+      listsSearchPh: "Search anime in selected list...",
+      listsSearchEmpty: "No matching anime found in this list.",
+      colAnime: "Anime",
+      colInfo: "Format / Ep.",
+      colScore: "Score",
+      colNote: "Note",
+      colActions: "Move / Actions"
     }
   };
 
@@ -1028,7 +1055,9 @@
     },
     activeListId: "watching",
     focusItem: null,
-    renaming: false
+    renaming: false,
+    creatingList: false,
+    searchQuery: ""
   };
 
   function readLocalListsBackup() {
@@ -1346,11 +1375,12 @@
       for (const list of lists) {
         const tab = document.createElement("button");
         tab.type = "button";
-        tab.className = `source-tab list-tab-btn${list.id === listsRuntime.activeListId ? " active" : ""}`;
+        tab.className = `lists-sidebar-item${list.id === listsRuntime.activeListId ? " active" : ""}`;
         const nameSpan = document.createElement("span");
+        nameSpan.className = "lists-sidebar-name";
         nameSpan.textContent = list.name;
         const countBadge = document.createElement("span");
-        countBadge.className = "ping-badge ping-neutral";
+        countBadge.className = "lists-sidebar-count";
         countBadge.textContent = String((list.items || []).length);
         tab.append(nameSpan, countBadge);
         tab.addEventListener("click", () => {
@@ -1363,6 +1393,22 @@
       }
     }
 
+    const createToggleBtn = document.getElementById("listsCreateToggleBtn");
+    const createFormEl = document.getElementById("createListForm");
+    if (createToggleBtn && createFormEl) {
+      createToggleBtn.classList.toggle("hidden", Boolean(listsRuntime.creatingList));
+      createFormEl.classList.toggle("hidden", !listsRuntime.creatingList);
+    }
+
+    const searchInput = document.getElementById("listsSearchInput");
+    const searchClearBtn = document.getElementById("listsSearchClearBtn");
+    if (searchInput && document.activeElement !== searchInput && searchInput.value !== listsRuntime.searchQuery) {
+      searchInput.value = listsRuntime.searchQuery;
+    }
+    if (searchClearBtn) {
+      searchClearBtn.classList.toggle("hidden", !listsRuntime.searchQuery);
+    }
+
     const activeList = lists.find((l) => l.id === listsRuntime.activeListId) || lists[0];
     const activeNameEl = document.getElementById("listsActiveName");
     const activeCountEl = document.getElementById("listsActiveCount");
@@ -1371,13 +1417,24 @@
     const renameInput = document.getElementById("listsRenameInput");
     const deleteBtn = document.getElementById("listsDeleteBtn");
 
+    const allItems = activeList?.items || [];
+    const q = (listsRuntime.searchQuery || "").trim().toLowerCase();
+    const filteredItems = q
+      ? allItems.filter((it) => {
+          const hay = [it.title, it.originalTitle, it.kind, it.year, it.note].filter(Boolean).join(" ").toLowerCase();
+          return hay.includes(q);
+        })
+      : allItems;
+
     if (activeList) {
       if (activeNameEl) {
         activeNameEl.textContent = activeList.name;
         activeNameEl.classList.toggle("hidden", listsRuntime.renaming);
       }
       if (activeCountEl) {
-        activeCountEl.textContent = `${(activeList.items || []).length} ${t(lang, "countSuffix")}`;
+        activeCountEl.textContent = q
+          ? `${filteredItems.length} / ${allItems.length} ${t(lang, "countSuffix")}`
+          : `${allItems.length} ${t(lang, "countSuffix")}`;
       }
       if (renameBtn) {
         renameBtn.classList.toggle("hidden", listsRuntime.renaming);
@@ -1397,8 +1454,7 @@
     if (!itemsBox) return;
     itemsBox.innerHTML = "";
 
-    const items = activeList?.items || [];
-    if (items.length === 0) {
+    if (allItems.length === 0) {
       const empty = document.createElement("div");
       empty.className = "muted lists-empty-msg";
       empty.textContent = t(lang, "emptyListMsg");
@@ -1406,10 +1462,37 @@
       return;
     }
 
-    for (const item of items) {
-      const row = document.createElement("div");
-      row.className = "list-item-row";
+    if (filteredItems.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted lists-empty-msg";
+      empty.textContent = t(lang, "listsSearchEmpty");
+      itemsBox.appendChild(empty);
+      return;
+    }
 
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "lists-table-wrap";
+    const table = document.createElement("table");
+    table.className = "lists-table";
+
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const key of ["colAnime", "colInfo", "colScore", "colNote", "colActions"]) {
+      const th = document.createElement("th");
+      th.textContent = t(lang, key);
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement("tbody");
+    for (const item of filteredItems) {
+      const tr = document.createElement("tr");
+      tr.className = "lists-table-row";
+
+      // Col 1: Anime poster + title
+      const tdAnime = document.createElement("td");
+      tdAnime.className = "lists-td-anime";
       const link = document.createElement("a");
       link.className = "list-item-main";
       const lp = new URLSearchParams({ id: String(item.id) });
@@ -1435,20 +1518,40 @@
       const titleEl = document.createElement("div");
       titleEl.className = "list-item-title";
       titleEl.textContent = item.title || item.originalTitle || `#${item.id}`;
-      const metaEl = document.createElement("div");
-      metaEl.className = "muted list-item-meta";
+      info.appendChild(titleEl);
+      if (item.originalTitle && item.originalTitle !== item.title) {
+        const subEl = document.createElement("div");
+        subEl.className = "muted list-item-sub";
+        subEl.textContent = item.originalTitle;
+        info.appendChild(subEl);
+      }
+      link.append(thumb, info);
+      tdAnime.appendChild(link);
+
+      // Col 2: Format / Year / Episodes
+      const tdInfo = document.createElement("td");
+      tdInfo.className = "lists-td-info";
       const metaParts = [];
       if (item.kind) metaParts.push(String(item.kind).toUpperCase());
       if (item.year) metaParts.push(String(item.year));
       if (item.episodes) metaParts.push(`${item.episodes} ${t(lang, "epShort")}`);
-      if (item.score != null) metaParts.push(`★ ${item.score}`);
-      metaEl.textContent = metaParts.join(" • ");
-      info.append(titleEl, metaEl);
-      link.append(thumb, info);
+      tdInfo.textContent = metaParts.join(" • ") || "—";
 
-      const controls = document.createElement("div");
-      controls.className = "list-item-controls";
+      // Col 3: Score
+      const tdScore = document.createElement("td");
+      tdScore.className = "lists-td-score";
+      if (item.score != null) {
+        const scoreBadge = document.createElement("span");
+        scoreBadge.className = "lists-score-pill";
+        scoreBadge.textContent = `★ ${item.score}`;
+        tdScore.appendChild(scoreBadge);
+      } else {
+        tdScore.textContent = "—";
+      }
 
+      // Col 4: Note
+      const tdNote = document.createElement("td");
+      tdNote.className = "lists-td-note";
       const noteInput = document.createElement("input");
       noteInput.type = "text";
       noteInput.className = "text-input input-sm list-item-note";
@@ -1463,6 +1566,13 @@
           setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
         }
       });
+      tdNote.appendChild(noteInput);
+
+      // Col 5: Move + Delete
+      const tdActions = document.createElement("td");
+      tdActions.className = "lists-td-actions";
+      const actionBox = document.createElement("div");
+      actionBox.className = "lists-cell-actions";
 
       const moveSelect = document.createElement("select");
       moveSelect.className = "select-control select-sm list-item-move";
@@ -1489,8 +1599,9 @@
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
-      delBtn.className = "btn btn-secondary btn-sm";
-      delBtn.textContent = t(lang, "removeFromList");
+      delBtn.className = "btn btn-secondary btn-sm lists-row-del-btn";
+      delBtn.title = t(lang, "removeFromList");
+      delBtn.textContent = "✕";
       delBtn.addEventListener("click", async () => {
         delBtn.disabled = true;
         try {
@@ -1503,10 +1614,16 @@
         }
       });
 
-      controls.append(noteInput, moveSelect, delBtn);
-      row.append(link, controls);
-      itemsBox.appendChild(row);
+      actionBox.append(moveSelect, delBtn);
+      tdActions.appendChild(actionBox);
+
+      tr.append(tdAnime, tdInfo, tdScore, tdNote, tdActions);
+      tbody.appendChild(tr);
     }
+
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    itemsBox.appendChild(tableWrap);
   }
 
   async function openListsModal(options = {}) {
@@ -1515,6 +1632,10 @@
     listsRuntime.focusItem = options.focusItem || null;
     if (options.activeListId) listsRuntime.activeListId = options.activeListId;
     listsRuntime.renaming = false;
+    listsRuntime.creatingList = false;
+    listsRuntime.searchQuery = "";
+    const searchInput = document.getElementById("listsSearchInput");
+    if (searchInput) searchInput.value = "";
     setListsFeedback("");
     modal.classList.remove("hidden");
     renderListsModalContent();
@@ -1527,14 +1648,19 @@
     if (modal) modal.classList.add("hidden");
     listsRuntime.focusItem = null;
     listsRuntime.renaming = false;
+    listsRuntime.creatingList = false;
   }
 
   function initListsUi() {
     const openBtn = document.getElementById("openListsBtn");
     const modal = document.getElementById("listsModal");
     const closeBtn = document.getElementById("closeListsBtn");
+    const createToggleBtn = document.getElementById("listsCreateToggleBtn");
+    const createCancelBtn = document.getElementById("listsCreateCancelBtn");
     const createForm = document.getElementById("createListForm");
     const newNameInput = document.getElementById("newListNameInput");
+    const searchInput = document.getElementById("listsSearchInput");
+    const searchClearBtn = document.getElementById("listsSearchClearBtn");
     const renameBtn = document.getElementById("listsRenameBtn");
     const renameForm = document.getElementById("listsRenameForm");
     const renameInput = document.getElementById("listsRenameInput");
@@ -1558,6 +1684,23 @@
         if (e.target === modal) closeListsModal();
       });
     }
+    if (createToggleBtn && !createToggleBtn.dataset.bound) {
+      createToggleBtn.dataset.bound = "1";
+      createToggleBtn.addEventListener("click", () => {
+        listsRuntime.creatingList = true;
+        renderListsModalContent();
+        document.getElementById("newListNameInput")?.focus();
+      });
+    }
+    if (createCancelBtn && !createCancelBtn.dataset.bound) {
+      createCancelBtn.dataset.bound = "1";
+      createCancelBtn.addEventListener("click", () => {
+        listsRuntime.creatingList = false;
+        if (newNameInput) newNameInput.value = "";
+        setListsFeedback("");
+        renderListsModalContent();
+      });
+    }
     if (createForm && newNameInput && !createForm.dataset.bound) {
       createForm.dataset.bound = "1";
       createForm.addEventListener("submit", async (e) => {
@@ -1568,11 +1711,28 @@
         try {
           await createCustomList(name);
           newNameInput.value = "";
+          listsRuntime.creatingList = false;
           setListsFeedback("");
           renderListsModalContent();
         } catch (err) {
           setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
         }
+      });
+    }
+    if (searchInput && !searchInput.dataset.bound) {
+      searchInput.dataset.bound = "1";
+      searchInput.addEventListener("input", () => {
+        listsRuntime.searchQuery = searchInput.value;
+        renderListsModalContent();
+      });
+    }
+    if (searchClearBtn && searchInput && !searchClearBtn.dataset.bound) {
+      searchClearBtn.dataset.bound = "1";
+      searchClearBtn.addEventListener("click", () => {
+        listsRuntime.searchQuery = "";
+        searchInput.value = "";
+        renderListsModalContent();
+        searchInput.focus();
       });
     }
     if (renameBtn && !renameBtn.dataset.bound) {
