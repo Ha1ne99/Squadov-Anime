@@ -69,6 +69,7 @@
     watchOriginal: document.getElementById("watchOriginal"),
     watchStats: document.getElementById("watchStats"),
     watchGenres: document.getElementById("watchGenres"),
+    watchListsBar: document.getElementById("watchListsBar"),
     watchDesc: document.getElementById("watchDesc"),
     watchRelations: document.getElementById("watchRelations"),
     watchIds: document.getElementById("watchIds"),
@@ -305,6 +306,7 @@
       }
     }
     renderSettingsPlayers();
+    C.renderListsModalContent();
   }
 
   function buildInitialItemFromPreview() {
@@ -729,7 +731,72 @@
     }
 
     renderRelations();
+    renderWatchListsBar();
   }
+
+  function buildWatchListPayload() {
+    const item = state.item || {};
+    const meta = state.metadata || {};
+    return {
+      id: String(titleId),
+      title: item.title || titleParam || meta.titleEnglish || meta.titleRomaji || `#${titleId}`,
+      originalTitle: item.originalTitle || meta.titleRomaji || titleParam || "",
+      posterUrl: C.normalizePosterUrl(item.posterUrl || meta.coverImage || ""),
+      kind: item.kind || kindParam || "",
+      year: item.year ?? (yearParam ? Number(yearParam) : null),
+      score: item.score ?? meta.malScore ?? null,
+      episodes: item.episodes ?? (episodesParam ? Number(episodesParam) : null),
+      status: item.status || meta.status || statusParam || ""
+    };
+  }
+
+  function renderWatchListsBar() {
+    const bar = els.watchListsBar;
+    if (!bar) return;
+    const lists = C.getListsData()?.lists || [];
+    if (lists.length === 0) return;
+
+    const memberSet = new Set(C.getAnimeMembership(titleId));
+    const sig = `${state.lang}|${titleId}|${lists.map((l) => `${l.id}:${l.name}:${memberSet.has(l.id) ? 1 : 0}`).join(",")}`;
+    if (bar.dataset.listsSig === sig) return;
+    bar.dataset.listsSig = sig;
+
+    bar.innerHTML = "";
+    const label = document.createElement("span");
+    label.className = "watch-lists-label muted";
+    label.textContent = t("inListsLabel");
+    bar.appendChild(label);
+
+    for (const list of lists) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const active = memberSet.has(list.id);
+      btn.className = `btn btn-sm ${active ? "btn-primary" : "btn-secondary"} watch-list-pill`;
+      btn.textContent = `${active ? "✓" : "+"} ${list.name}`;
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          await C.toggleAnimeInList(list.id, buildWatchListPayload());
+        } catch {
+          // ignore error, UI stays consistent
+        } finally {
+          btn.disabled = false;
+        }
+      });
+      bar.appendChild(btn);
+    }
+
+    const customBtn = document.createElement("button");
+    customBtn.type = "button";
+    customBtn.className = "btn btn-sm btn-secondary watch-list-manage-btn";
+    customBtn.textContent = t("newListQuickBtn");
+    customBtn.addEventListener("click", () => {
+      C.openListsModal({ focusItem: buildWatchListPayload() });
+    });
+    bar.appendChild(customBtn);
+  }
+
+  window.addEventListener("sf:lists-updated", renderWatchListsBar);
 
   function renderRelations() {
     if (!els.watchRelations) return;

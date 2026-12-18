@@ -19,6 +19,8 @@ dist/
 
 # Local backups & logs
 backup/
+data/
+squadov-lists.json
 *.log
 
 # Local secrets / overrides

@@ -66,6 +66,8 @@
       renderSourceTelemetry(state.lastCatalogResponse);
     }
     renderSettingsPlayers();
+    refreshCatalogListBadges();
+    C.renderListsModalContent();
   }
 
   async function loadGenres() {
@@ -236,6 +238,18 @@
       kindBadge.className = "card-source";
       kindBadge.textContent = (item.kind || "TV").toUpperCase();
       posterWrap.appendChild(kindBadge);
+
+      const listBtn = document.createElement("button");
+      listBtn.type = "button";
+      listBtn.className = "card-list-btn";
+      listBtn.dataset.animeId = String(item.id);
+      updateCardListButton(listBtn, item.id);
+      listBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        C.openListsModal({ focusItem: item });
+      });
+      posterWrap.appendChild(listBtn);
 
       const body = document.createElement("div");
       body.className = "card-body";
@@ -449,6 +463,22 @@
     if (els.newPlayerLangTag) els.newPlayerLangTag.value = "RU";
     renderSettingsPlayers();
   });
+
+  function updateCardListButton(btn, animeId) {
+    if (!btn) return;
+    const memberLists = C.getAnimeMembership(animeId);
+    const inList = memberLists.length > 0;
+    btn.classList.toggle("in-list", inList);
+    btn.textContent = inList ? `✓ ${t("inListBadge")} (${memberLists.length})` : t("addToListBtn");
+  }
+
+  function refreshCatalogListBadges() {
+    for (const btn of els.catalogGrid.querySelectorAll(".card-list-btn")) {
+      updateCardListButton(btn, btn.dataset.animeId);
+    }
+  }
+
+  window.addEventListener("sf:lists-updated", refreshCatalogListBadges);
 
   applyLanguage();
   loadGenres();

@@ -121,6 +121,7 @@ builder.Services.AddHttpClient("HlsProxyClient", client =>
 });
 
 var app = builder.Build();
+LocalListsStore.Configure(app.Configuration, app.Environment.ContentRootPath, isDesktopMode);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -145,6 +146,111 @@ app.MapGet("/api/adblock/check", (string? host) =>
         host = clean,
         blocked = !string.IsNullOrEmpty(clean) && DesktopAdBlockProxy.IsBlockedAdHost(clean)
     });
+});
+
+app.MapGet("/api/lists", async (IMemoryCache cache, CancellationToken ct) =>
+{
+    var snapshot = await LocalListsStore.GetSnapshotAsync(cache, ct);
+    return Results.Ok(snapshot);
+});
+
+app.MapPost("/api/lists/custom", async (HttpRequest req, IMemoryCache cache, CancellationToken ct) =>
+{
+    LocalListNamePayload? body;
+    try
+    {
+        body = await req.ReadFromJsonAsync<LocalListNamePayload>(ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+    }
+
+    var (ok, error, snapshot, created) = await LocalListsStore.CreateCustomListAsync(body?.Name, cache, ct);
+    if (!ok) return Results.BadRequest(new { ok = false, error });
+    return Results.Ok(new { ok = true, list = created, data = snapshot });
+});
+
+app.MapMethods("/api/lists/{listId}", new[] { "PATCH", "PUT" }, async (string listId, HttpRequest req, IMemoryCache cache, CancellationToken ct) =>
+{
+    LocalListNamePayload? body;
+    try
+    {
+        body = await req.ReadFromJsonAsync<LocalListNamePayload>(ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+    }
+
+    var (ok, statusCode, error, snapshot) = await LocalListsStore.RenameListAsync(listId, body?.Name, cache, ct);
+    if (!ok) return statusCode == 404 ? Results.NotFound(new { ok = false, error }) : Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
+});
+
+app.MapDelete("/api/lists/{listId}", async (string listId, IMemoryCache cache, CancellationToken ct) =>
+{
+    var (ok, statusCode, error, snapshot) = await LocalListsStore.DeleteCustomListAsync(listId, cache, ct);
+    if (!ok) return statusCode == 404 ? Results.NotFound(new { ok = false, error }) : Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
+});
+
+app.MapPost("/api/lists/{listId}/items", async (string listId, HttpRequest req, IMemoryCache cache, CancellationToken ct) =>
+{
+    LocalListItemInput? body;
+    try
+    {
+        body = await req.ReadFromJsonAsync<LocalListItemInput>(ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+    }
+
+    var (ok, statusCode, error, snapshot) = await LocalListsStore.UpsertItemAsync(listId, body, cache, ct);
+    if (!ok) return statusCode == 404 ? Results.NotFound(new { ok = false, error }) : Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
+});
+
+app.MapPatch("/api/lists/{listId}/items/{itemId}", async (string listId, string itemId, HttpRequest req, IMemoryCache cache, CancellationToken ct) =>
+{
+    LocalListItemPatchPayload? body;
+    try
+    {
+        body = await req.ReadFromJsonAsync<LocalListItemPatchPayload>(ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+    }
+
+    var (ok, statusCode, error, snapshot) = await LocalListsStore.PatchItemAsync(listId, itemId, body, cache, ct);
+    if (!ok) return statusCode == 404 ? Results.NotFound(new { ok = false, error }) : Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
+});
+
+app.MapDelete("/api/lists/{listId}/items/{itemId}", async (string listId, string itemId, IMemoryCache cache, CancellationToken ct) =>
+{
+    var (ok, statusCode, error, snapshot) = await LocalListsStore.RemoveItemAsync(listId, itemId, cache, ct);
+    if (!ok) return statusCode == 404 ? Results.NotFound(new { ok = false, error }) : Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
+});
+
+app.MapPost("/api/lists/import", async (HttpRequest req, IMemoryCache cache, CancellationToken ct) =>
+{
+    LocalListsImportPayload? body;
+    try
+    {
+        body = await req.ReadFromJsonAsync<LocalListsImportPayload>(ct);
+    }
+    catch
+    {
+        return Results.BadRequest(new { ok = false, error = "Invalid JSON payload" });
+    }
+
+    var (ok, error, snapshot) = await LocalListsStore.ImportAsync(body, cache, ct);
+    if (!ok) return Results.BadRequest(new { ok = false, error });
+    return Results.Ok(snapshot);
 });
 
 app.MapGet("/site-logo", (HttpContext httpContext, IWebHostEnvironment env) =>
@@ -6329,5 +6435,851 @@ static class DesktopAdBlockProxy
         }
         sb.Append("\r\n");
         return sb.ToString();
+    }
+}
+
+sealed record LocalListNamePayload(string? Name);
+
+sealed record LocalListItemInput(
+    string? Id,
+    string? Title,
+    string? OriginalTitle,
+    string? PosterUrl,
+    string? Kind,
+    int? Year,
+    double? Score,
+    int? Episodes,
+    string? Status,
+    string? Note
+);
+
+sealed record LocalListItemPatchPayload(string? Note, string? TargetListId);
+
+sealed record LocalListsImportPayload(List<LocalListImportGroup>? Lists, string? Mode);
+
+sealed record LocalListImportGroup(string? Id, string? Name, bool? IsSystem, List<LocalListItemInput>? Items);
+
+sealed class LocalListEntry
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = "";
+
+    [JsonPropertyName("originalTitle")]
+    public string OriginalTitle { get; set; } = "";
+
+    [JsonPropertyName("posterUrl")]
+    public string PosterUrl { get; set; } = "";
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "";
+
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    [JsonPropertyName("score")]
+    public double? Score { get; set; }
+
+    [JsonPropertyName("episodes")]
+    public int? Episodes { get; set; }
+
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = "";
+
+    [JsonPropertyName("note")]
+    public string Note { get; set; } = "";
+
+    [JsonPropertyName("addedAt")]
+    public DateTimeOffset AddedAt { get; set; }
+}
+
+sealed class LocalAnimeList
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("isSystem")]
+    public bool IsSystem { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<LocalListEntry> Items { get; set; } = [];
+}
+
+sealed class LocalListsDatabaseFile
+{
+    [JsonPropertyName("version")]
+    public int Version { get; set; } = 1;
+
+    [JsonPropertyName("updatedAt")]
+    public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    [JsonPropertyName("lists")]
+    public List<LocalAnimeList> Lists { get; set; } = [];
+}
+
+static class LocalListsStore
+{
+    private const string CacheKey = "local:lists:db:v1";
+    private const string DefaultFileName = "squadov-lists.json";
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
+    private static string _primaryPath = "";
+    private static string _fallbackPath = "";
+    private static string _activePath = "";
+    private static string _storageType = "server-data";
+    private static bool _isExeFolder;
+
+    private static readonly (string Id, string DefaultName)[] DefaultSystemLists =
+    [
+        ("watching", "Смотрю"),
+        ("planned", "Запланировано"),
+        ("completed", "Просмотрено"),
+        ("favorites", "Любимое"),
+        ("dropped", "Брошено")
+    ];
+
+    public static void Configure(IConfiguration config, string contentRootPath, bool isDesktopMode)
+    {
+        var configuredPath = config["MediaApi:ListsFilePath"];
+        var procPath = Environment.ProcessPath;
+        var procName = Path.GetFileNameWithoutExtension(procPath ?? "");
+        bool isExeProcess = !string.IsNullOrEmpty(procName) &&
+                            !procName.Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(configuredPath))
+        {
+            _primaryPath = Path.GetFullPath(configuredPath.Trim());
+            _fallbackPath = _primaryPath;
+            _activePath = _primaryPath;
+            _storageType = "custom-path";
+            _isExeFolder = false;
+            EnsureInitializedSync();
+            return;
+        }
+
+        if (isExeProcess || isDesktopMode)
+        {
+            var procDir = isExeProcess ? Path.GetDirectoryName(procPath) : null;
+            var exeDir = !string.IsNullOrWhiteSpace(procDir) ? procDir : AppContext.BaseDirectory;
+            _primaryPath = Path.Combine(exeDir, DefaultFileName);
+            _fallbackPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SquadovAnime",
+                DefaultFileName);
+            _activePath = _primaryPath;
+            _storageType = "exe-folder";
+            _isExeFolder = true;
+            EnsureInitializedSync();
+            return;
+        }
+
+        _primaryPath = Path.Combine(contentRootPath, "data", DefaultFileName);
+        _fallbackPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SquadovAnime",
+            DefaultFileName);
+        _activePath = _primaryPath;
+        _storageType = "server-data";
+        _isExeFolder = false;
+    }
+
+    public static async Task<object> GetSnapshotAsync(IMemoryCache cache, CancellationToken ct)
+    {
+        if (cache.TryGetValue(CacheKey, out LocalListsDatabaseFile? cached) && cached is not null)
+        {
+            return BuildResponse(cached);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            cache.Set(CacheKey, CloneDb(db), TimeSpan.FromHours(6));
+            return BuildResponse(db);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, string? Error, object? Snapshot, LocalAnimeList? Created)> CreateCustomListAsync(
+        string? rawName,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanName = SanitizeText(rawName, 60);
+        if (string.IsNullOrWhiteSpace(cleanName))
+        {
+            return (false, "Введите название списка", null, null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            if (db.Lists.Any(l => l.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (false, "Список с таким названием уже существует", null, null);
+            }
+
+            if (db.Lists.Count >= 40)
+            {
+                return (false, "Достигнут лимит количества списков (40)", null, null);
+            }
+
+            var created = new LocalAnimeList
+            {
+                Id = $"custom-{Guid.NewGuid():N}"[..15],
+                Name = cleanName,
+                IsSystem = false,
+                Items = []
+            };
+            db.Lists.Add(created);
+            await SaveLockedAsync(db, cache, ct);
+            return (true, null, BuildResponse(db), created);
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error, object? Snapshot)> RenameListAsync(
+        string listId,
+        string? rawName,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanId = SanitizeId(listId);
+        var cleanName = SanitizeText(rawName, 60);
+        if (string.IsNullOrEmpty(cleanId) || string.IsNullOrWhiteSpace(cleanName))
+        {
+            return (false, 400, "Некорректные параметры списка", null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            var target = db.Lists.FirstOrDefault(l => l.Id.Equals(cleanId, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                return (false, 404, "Список не найден", null);
+            }
+
+            if (db.Lists.Any(l => !l.Id.Equals(target.Id, StringComparison.OrdinalIgnoreCase) &&
+                                  l.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase)))
+            {
+                return (false, 400, "Список с таким названием уже существует", null);
+            }
+
+            target.Name = cleanName;
+            await SaveLockedAsync(db, cache, ct);
+            return (true, 200, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error, object? Snapshot)> DeleteCustomListAsync(
+        string listId,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanId = SanitizeId(listId);
+        if (string.IsNullOrEmpty(cleanId))
+        {
+            return (false, 400, "Некорректный ID списка", null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            var target = db.Lists.FirstOrDefault(l => l.Id.Equals(cleanId, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                return (false, 404, "Список не найден", null);
+            }
+
+            if (target.IsSystem)
+            {
+                return (false, 400, "Системные списки нельзя удалить", null);
+            }
+
+            db.Lists.Remove(target);
+            await SaveLockedAsync(db, cache, ct);
+            return (true, 200, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error, object? Snapshot)> UpsertItemAsync(
+        string listId,
+        LocalListItemInput? input,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanListId = SanitizeId(listId);
+        var cleanItem = SanitizeItem(input);
+        if (string.IsNullOrEmpty(cleanListId) || cleanItem is null)
+        {
+            return (false, 400, "Некорректные данные аниме или списка", null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            var target = db.Lists.FirstOrDefault(l => l.Id.Equals(cleanListId, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                return (false, 404, "Список не найден", null);
+            }
+
+            var existingIdx = target.Items.FindIndex(x => x.Id.Equals(cleanItem.Id, StringComparison.OrdinalIgnoreCase));
+            if (existingIdx >= 0)
+            {
+                var prev = target.Items[existingIdx];
+                cleanItem.AddedAt = prev.AddedAt;
+                if (string.IsNullOrWhiteSpace(cleanItem.Note) && input?.Note is null)
+                {
+                    cleanItem.Note = prev.Note;
+                }
+                target.Items[existingIdx] = cleanItem;
+            }
+            else
+            {
+                target.Items.Insert(0, cleanItem);
+            }
+
+            await SaveLockedAsync(db, cache, ct);
+            return (true, 200, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error, object? Snapshot)> PatchItemAsync(
+        string listId,
+        string itemId,
+        LocalListItemPatchPayload? patch,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanListId = SanitizeId(listId);
+        var cleanItemId = SanitizeId(itemId);
+        if (string.IsNullOrEmpty(cleanListId) || string.IsNullOrEmpty(cleanItemId) || patch is null)
+        {
+            return (false, 400, "Некорректные параметры обновления", null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            var sourceList = db.Lists.FirstOrDefault(l => l.Id.Equals(cleanListId, StringComparison.OrdinalIgnoreCase));
+            if (sourceList is null)
+            {
+                return (false, 404, "Список не найден", null);
+            }
+
+            var item = sourceList.Items.FirstOrDefault(x => x.Id.Equals(cleanItemId, StringComparison.OrdinalIgnoreCase));
+            if (item is null)
+            {
+                return (false, 404, "Тайтл не найден в этом списке", null);
+            }
+
+            if (patch.Note is not null)
+            {
+                item.Note = SanitizeText(patch.Note, 240);
+            }
+
+            var destId = SanitizeId(patch.TargetListId);
+            if (!string.IsNullOrEmpty(destId) && !destId.Equals(sourceList.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                var destList = db.Lists.FirstOrDefault(l => l.Id.Equals(destId, StringComparison.OrdinalIgnoreCase));
+                if (destList is null)
+                {
+                    return (false, 404, "Целевой список не найден", null);
+                }
+
+                sourceList.Items.Remove(item);
+                var existingDest = destList.Items.FindIndex(x => x.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase));
+                if (existingDest >= 0)
+                {
+                    destList.Items[existingDest] = item;
+                }
+                else
+                {
+                    destList.Items.Insert(0, item);
+                }
+            }
+
+            await SaveLockedAsync(db, cache, ct);
+            return (true, 200, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, int StatusCode, string? Error, object? Snapshot)> RemoveItemAsync(
+        string listId,
+        string itemId,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        var cleanListId = SanitizeId(listId);
+        var cleanItemId = SanitizeId(itemId);
+        if (string.IsNullOrEmpty(cleanListId) || string.IsNullOrEmpty(cleanItemId))
+        {
+            return (false, 400, "Некорректные параметры удаления", null);
+        }
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = await LoadOrCreateLockedAsync(ct);
+            var target = db.Lists.FirstOrDefault(l => l.Id.Equals(cleanListId, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                return (false, 404, "Список не найден", null);
+            }
+
+            target.Items.RemoveAll(x => x.Id.Equals(cleanItemId, StringComparison.OrdinalIgnoreCase));
+            await SaveLockedAsync(db, cache, ct);
+            return (true, 200, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    public static async Task<(bool Ok, string? Error, object? Snapshot)> ImportAsync(
+        LocalListsImportPayload? payload,
+        IMemoryCache cache,
+        CancellationToken ct)
+    {
+        if (payload?.Lists is null || payload.Lists.Count == 0)
+        {
+            return (false, "Пустой список для импорта", null);
+        }
+
+        bool replaceMode = string.Equals(payload.Mode, "replace", StringComparison.OrdinalIgnoreCase);
+
+        await Gate.WaitAsync(ct);
+        try
+        {
+            var db = replaceMode ? CreateDefaultDatabase() : await LoadOrCreateLockedAsync(ct);
+            foreach (var rawGroup in payload.Lists.Take(40))
+            {
+                var rawId = SanitizeId(rawGroup.Id);
+                var cleanName = SanitizeText(rawGroup.Name, 60);
+                if (string.IsNullOrWhiteSpace(cleanName) && string.IsNullOrWhiteSpace(rawId))
+                    continue;
+
+                LocalAnimeList? target = !string.IsNullOrEmpty(rawId)
+                    ? db.Lists.FirstOrDefault(l => l.Id.Equals(rawId, StringComparison.OrdinalIgnoreCase))
+                    : db.Lists.FirstOrDefault(l => l.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase));
+
+                if (target is null)
+                {
+                    if (db.Lists.Count >= 40) break;
+                    var finalName = string.IsNullOrWhiteSpace(cleanName) ? "Импорт" : cleanName;
+                    var newId = !string.IsNullOrEmpty(rawId) && rawId.StartsWith("custom-", StringComparison.OrdinalIgnoreCase)
+                        ? rawId
+                        : $"custom-{Guid.NewGuid():N}"[..15];
+                    target = new LocalAnimeList
+                    {
+                        Id = newId,
+                        Name = finalName,
+                        IsSystem = false,
+                        Items = []
+                    };
+                    db.Lists.Add(target);
+                }
+                else if (!string.IsNullOrWhiteSpace(cleanName) && !target.IsSystem)
+                {
+                    target.Name = cleanName;
+                }
+
+                if (rawGroup.Items is null) continue;
+                foreach (var rawItem in rawGroup.Items.Take(500))
+                {
+                    var sanitized = SanitizeItem(rawItem);
+                    if (sanitized is null) continue;
+                    var idx = target.Items.FindIndex(x => x.Id.Equals(sanitized.Id, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) target.Items[idx] = sanitized;
+                    else target.Items.Add(sanitized);
+                }
+            }
+
+            EnsureSystemLists(db);
+            await SaveLockedAsync(db, cache, ct);
+            return (true, null, BuildResponse(db));
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    private static void EnsureInitializedSync()
+    {
+        Gate.Wait();
+        try
+        {
+            var path = ResolveExistingPath() ?? _primaryPath;
+            if (!File.Exists(path))
+            {
+                var db = CreateDefaultDatabase();
+                WriteAtomicWithFallback(db);
+            }
+        }
+        catch
+        {
+            // Ignore startup initialization failure
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    private static async Task<LocalListsDatabaseFile> LoadOrCreateLockedAsync(CancellationToken ct)
+    {
+        var path = ResolveExistingPath();
+        if (!string.IsNullOrEmpty(path) && File.Exists(path))
+        {
+            try
+            {
+                var json = await File.ReadAllTextAsync(path, ct);
+                var parsed = JsonSerializer.Deserialize<LocalListsDatabaseFile>(json, JsonOptions);
+                if (parsed is not null)
+                {
+                    SanitizeDatabaseInPlace(parsed);
+                    _activePath = path;
+                    return parsed;
+                }
+            }
+            catch
+            {
+                // Fall back to fresh default database if corrupted
+            }
+        }
+
+        var fresh = CreateDefaultDatabase();
+        await SaveLockedAsync(fresh, null, ct);
+        return fresh;
+    }
+
+    private static async Task SaveLockedAsync(LocalListsDatabaseFile db, IMemoryCache? cache, CancellationToken ct)
+    {
+        db.Version = 1;
+        db.UpdatedAt = DateTimeOffset.UtcNow;
+        SanitizeDatabaseInPlace(db);
+
+        var json = JsonSerializer.Serialize(db, JsonOptions);
+        if (!await TryWriteFileAsync(_primaryPath, json, ct))
+        {
+            if (!string.IsNullOrEmpty(_fallbackPath) &&
+                !_fallbackPath.Equals(_primaryPath, StringComparison.OrdinalIgnoreCase) &&
+                await TryWriteFileAsync(_fallbackPath, json, ct))
+            {
+                _activePath = _fallbackPath;
+                _storageType = "local-appdata";
+                _isExeFolder = false;
+            }
+        }
+        else
+        {
+            _activePath = _primaryPath;
+        }
+
+        cache?.Set(CacheKey, CloneDb(db), TimeSpan.FromHours(6));
+    }
+
+    private static void WriteAtomicWithFallback(LocalListsDatabaseFile db)
+    {
+        db.Version = 1;
+        db.UpdatedAt = DateTimeOffset.UtcNow;
+        var json = JsonSerializer.Serialize(db, JsonOptions);
+        if (TryWriteFileSync(_primaryPath, json))
+        {
+            _activePath = _primaryPath;
+            return;
+        }
+        if (!string.IsNullOrEmpty(_fallbackPath) && TryWriteFileSync(_fallbackPath, json))
+        {
+            _activePath = _fallbackPath;
+            _storageType = "local-appdata";
+            _isExeFolder = false;
+        }
+    }
+
+    private static bool TryWriteFileSync(string path, string content)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
+            File.Move(tmp, path, overwrite: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> TryWriteFileAsync(string path, string content, CancellationToken ct)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+            await File.WriteAllTextAsync(tmp, content, new UTF8Encoding(false), ct);
+            File.Move(tmp, path, overwrite: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? ResolveExistingPath()
+    {
+        if (!string.IsNullOrEmpty(_primaryPath) && File.Exists(_primaryPath))
+            return _primaryPath;
+        if (!string.IsNullOrEmpty(_fallbackPath) && File.Exists(_fallbackPath))
+            return _fallbackPath;
+        return null;
+    }
+
+    private static LocalListsDatabaseFile CreateDefaultDatabase()
+    {
+        var db = new LocalListsDatabaseFile
+        {
+            Version = 1,
+            UpdatedAt = DateTimeOffset.UtcNow,
+            Lists = []
+        };
+        EnsureSystemLists(db);
+        return db;
+    }
+
+    private static void EnsureSystemLists(LocalListsDatabaseFile db)
+    {
+        db.Lists ??= [];
+        for (int i = 0; i < DefaultSystemLists.Length; i++)
+        {
+            var (id, defName) = DefaultSystemLists[i];
+            var existing = db.Lists.FirstOrDefault(l => l.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (existing is null)
+            {
+                db.Lists.Insert(Math.Min(i, db.Lists.Count), new LocalAnimeList
+                {
+                    Id = id,
+                    Name = defName,
+                    IsSystem = true,
+                    Items = []
+                });
+            }
+            else
+            {
+                existing.IsSystem = true;
+            }
+        }
+    }
+
+    private static void SanitizeDatabaseInPlace(LocalListsDatabaseFile db)
+    {
+        EnsureSystemLists(db);
+        var cleanLists = new List<LocalAnimeList>();
+        var seenListIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var l in db.Lists)
+        {
+            var id = SanitizeId(l.Id);
+            if (string.IsNullOrEmpty(id) || !seenListIds.Add(id)) continue;
+
+            var name = SanitizeText(l.Name, 60);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = DefaultSystemLists.FirstOrDefault(d => d.Id == id).DefaultName ?? "Список";
+            }
+
+            var seenItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var cleanItems = new List<LocalListEntry>();
+            if (l.Items is not null)
+            {
+                foreach (var it in l.Items.Take(1000))
+                {
+                    var itemId = SanitizeId(it.Id);
+                    if (string.IsNullOrEmpty(itemId) || !seenItemIds.Add(itemId)) continue;
+                    cleanItems.Add(new LocalListEntry
+                    {
+                        Id = itemId,
+                        Title = SanitizeText(it.Title, 180),
+                        OriginalTitle = SanitizeText(it.OriginalTitle, 180),
+                        PosterUrl = SanitizeSafeHttpUrl(it.PosterUrl),
+                        Kind = SanitizeText(it.Kind, 24),
+                        Year = it.Year is >= 1900 and <= 2100 ? it.Year : null,
+                        Score = it.Score is >= 0 and <= 10 ? Math.Round(it.Score.Value, 2) : null,
+                        Episodes = it.Episodes is >= 0 and <= 10000 ? it.Episodes : null,
+                        Status = SanitizeText(it.Status, 24),
+                        Note = SanitizeText(it.Note, 240),
+                        AddedAt = it.AddedAt == default ? DateTimeOffset.UtcNow : it.AddedAt
+                    });
+                }
+            }
+
+            cleanLists.Add(new LocalAnimeList
+            {
+                Id = id,
+                Name = name,
+                IsSystem = l.IsSystem || DefaultSystemLists.Any(d => d.Id.Equals(id, StringComparison.OrdinalIgnoreCase)),
+                Items = cleanItems
+            });
+        }
+
+        db.Lists = cleanLists;
+    }
+
+    private static LocalListEntry? SanitizeItem(LocalListItemInput? input)
+    {
+        if (input is null) return null;
+        var id = SanitizeId(input.Id);
+        if (string.IsNullOrEmpty(id)) return null;
+
+        var title = SanitizeText(input.Title, 180);
+        var orig = SanitizeText(input.OriginalTitle, 180);
+        if (string.IsNullOrEmpty(title)) title = orig;
+        if (string.IsNullOrEmpty(title)) return null;
+
+        return new LocalListEntry
+        {
+            Id = id,
+            Title = title,
+            OriginalTitle = orig,
+            PosterUrl = SanitizeSafeHttpUrl(input.PosterUrl),
+            Kind = SanitizeText(input.Kind, 24),
+            Year = input.Year is >= 1900 and <= 2100 ? input.Year : null,
+            Score = input.Score is >= 0 and <= 10 ? Math.Round(input.Score.Value, 2) : null,
+            Episodes = input.Episodes is >= 0 and <= 10000 ? input.Episodes : null,
+            Status = SanitizeText(input.Status, 24),
+            Note = SanitizeText(input.Note, 240),
+            AddedAt = DateTimeOffset.UtcNow
+        };
+    }
+
+    private static string SanitizeId(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var sb = new StringBuilder(Math.Min(raw.Length, 48));
+        foreach (var ch in raw.Trim())
+        {
+            if (char.IsLetterOrDigit(ch) || ch == '-' || ch == '_')
+            {
+                sb.Append(ch);
+                if (sb.Length >= 48) break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string SanitizeText(string? raw, int maxLen)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var sb = new StringBuilder(Math.Min(raw.Length, maxLen));
+        foreach (var ch in raw.Trim())
+        {
+            if (char.IsControl(ch)) continue;
+            sb.Append(ch);
+            if (sb.Length >= maxLen) break;
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static string SanitizeSafeHttpUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith("//")) trimmed = "https:" + trimmed;
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return "";
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
+            !uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase))
+        {
+            return "";
+        }
+        return trimmed.Length > 500 ? "" : trimmed;
+    }
+
+    private static LocalListsDatabaseFile CloneDb(LocalListsDatabaseFile db)
+    {
+        return new LocalListsDatabaseFile
+        {
+            Version = db.Version,
+            UpdatedAt = db.UpdatedAt,
+            Lists = db.Lists.Select(l => new LocalAnimeList
+            {
+                Id = l.Id,
+                Name = l.Name,
+                IsSystem = l.IsSystem,
+                Items = l.Items.Select(i => new LocalListEntry
+                {
+                    Id = i.Id,
+                    Title = i.Title,
+                    OriginalTitle = i.OriginalTitle,
+                    PosterUrl = i.PosterUrl,
+                    Kind = i.Kind,
+                    Year = i.Year,
+                    Score = i.Score,
+                    Episodes = i.Episodes,
+                    Status = i.Status,
+                    Note = i.Note,
+                    AddedAt = i.AddedAt
+                }).ToList()
+            }).ToList()
+        };
+    }
+
+    private static object BuildResponse(LocalListsDatabaseFile db)
+    {
+        return new
+        {
+            ok = true,
+            version = db.Version,
+            storageType = _storageType,
+            fileName = Path.GetFileName(string.IsNullOrEmpty(_activePath) ? DefaultFileName : _activePath),
+            isExeFolder = _isExeFolder,
+            updatedAt = db.UpdatedAt,
+            lists = db.Lists
+        };
     }
 }

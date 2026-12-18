@@ -1,5 +1,6 @@
 (() => {
   const STORAGE_PLAYERS_KEY = "squadov_anime_players_v1";
+  const STORAGE_LISTS_KEY = "squadov_anime_lists_v1";
   const STORAGE_LANG_KEY = "squadov_anime_lang_v1";
   const STORAGE_THEME_KEY = "squadov_anime_theme_v1";
   const VALID_THEMES = ["standard", "winter", "sakura", "oled"];
@@ -158,7 +159,31 @@
       themeWinter: "❄ Зима",
       themeSakura: "🌸 Сакура",
       themeOled: "OLED",
-      githubTitle: "Репозиторій на GitHub"
+      githubTitle: "Репозиторій на GitHub",
+      listsBtn: "📋 Списки",
+      listsModalTitle: "Мої локальні списки",
+      listsStorageExe: "Файл бази поруч із .exe:",
+      listsStorageServer: "Локальний файл бази:",
+      listsStorageLocal: "Локальний кеш браузера",
+      createListPh: "Назва свого списку...",
+      createListBtn: "+ Створити",
+      renameListBtn: "Перейменувати",
+      saveBtn: "Зберегти",
+      cancelBtn: "Скасувати",
+      deleteListBtn: "Видалити список",
+      deleteListConfirm: "Видалити цей список і всі тайтли в ньому?",
+      emptyListMsg: "У цьому списку поки порожньо. Додайте аніме з каталогу або зі сторінки перегляду.",
+      addToListBtn: "+ У список",
+      inListBadge: "У списку",
+      listsQuickAddTitle: "Обрати списки для:",
+      inListsLabel: "Мої списки:",
+      moveListLabel: "Перемістити в:",
+      notePh: "Нотатка (необов'язково)...",
+      removeFromList: "Прибрати",
+      importListsSuccess: "Списки успішно імпортовано",
+      importListsError: "Помилка читання JSON файлу списків",
+      listErrorPrefix: "Помилка:",
+      newListQuickBtn: "+ Свій список"
     },
     ru: {
       brandSub: "Каталог аниме из базы Shikimori + фильтры и просмотр",
@@ -313,7 +338,31 @@
       themeWinter: "❄ Зима",
       themeSakura: "🌸 Сакура",
       themeOled: "OLED",
-      githubTitle: "Репозиторий на GitHub"
+      githubTitle: "Репозиторий на GitHub",
+      listsBtn: "📋 Списки",
+      listsModalTitle: "Мои локальные списки",
+      listsStorageExe: "Файл базы рядом с .exe:",
+      listsStorageServer: "Локальный файл базы:",
+      listsStorageLocal: "Локальный кэш браузера",
+      createListPh: "Название своего списка...",
+      createListBtn: "+ Создать",
+      renameListBtn: "Переименовать",
+      saveBtn: "Сохранить",
+      cancelBtn: "Отмена",
+      deleteListBtn: "Удалить список",
+      deleteListConfirm: "Удалить этот список и все тайтлы в нём?",
+      emptyListMsg: "В этом списке пока пусто. Добавьте аниме из каталога или со страницы просмотра.",
+      addToListBtn: "+ В список",
+      inListBadge: "В списке",
+      listsQuickAddTitle: "Выбрать списки для:",
+      inListsLabel: "Мои списки:",
+      moveListLabel: "Переместить в:",
+      notePh: "Заметка (необязательно)...",
+      removeFromList: "Убрать",
+      importListsSuccess: "Списки успешно импортированы",
+      importListsError: "Ошибка чтения JSON файла списков",
+      listErrorPrefix: "Ошибка:",
+      newListQuickBtn: "+ Свой список"
     },
     en: {
       brandSub: "Shikimori anime catalog + filters & watch template",
@@ -468,7 +517,31 @@
       themeWinter: "❄ Winter",
       themeSakura: "🌸 Sakura",
       themeOled: "OLED",
-      githubTitle: "GitHub Repository"
+      githubTitle: "GitHub Repository",
+      listsBtn: "📋 Lists",
+      listsModalTitle: "My Local Anime Lists",
+      listsStorageExe: "Database file next to .exe:",
+      listsStorageServer: "Local database file:",
+      listsStorageLocal: "Browser local backup",
+      createListPh: "Custom list name...",
+      createListBtn: "+ Create",
+      renameListBtn: "Rename",
+      saveBtn: "Save",
+      cancelBtn: "Cancel",
+      deleteListBtn: "Delete List",
+      deleteListConfirm: "Delete this custom list and its entries?",
+      emptyListMsg: "This list is empty. Add anime from the catalog or the watch page.",
+      addToListBtn: "+ List",
+      inListBadge: "Listed",
+      listsQuickAddTitle: "Choose lists for:",
+      inListsLabel: "My lists:",
+      moveListLabel: "Move to:",
+      notePh: "Note (optional)...",
+      removeFromList: "Remove",
+      importListsSuccess: "Lists imported successfully",
+      importListsError: "Failed to parse lists JSON file",
+      listErrorPrefix: "Error:",
+      newListQuickBtn: "+ Custom list"
     }
   };
 
@@ -937,6 +1010,651 @@
     initThemeSwitcher();
   }
 
+  const DEFAULT_LISTS_TEMPLATE = [
+    { id: "watching", name: "Смотрю", isSystem: true, items: [] },
+    { id: "planned", name: "Запланировано", isSystem: true, items: [] },
+    { id: "completed", name: "Просмотрено", isSystem: true, items: [] },
+    { id: "favorites", name: "Любимое", isSystem: true, items: [] },
+    { id: "dropped", name: "Брошено", isSystem: true, items: [] }
+  ];
+
+  const listsRuntime = {
+    loaded: false,
+    data: {
+      storageType: "local-storage",
+      fileName: "squadov-lists.json",
+      isExeFolder: false,
+      lists: structuredClone(DEFAULT_LISTS_TEMPLATE)
+    },
+    activeListId: "watching",
+    focusItem: null,
+    renaming: false
+  };
+
+  function readLocalListsBackup() {
+    try {
+      const raw = localStorage.getItem(STORAGE_LISTS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && Array.isArray(parsed.lists) && parsed.lists.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore corrupted local storage
+    }
+    return {
+      version: 1,
+      lists: structuredClone(DEFAULT_LISTS_TEMPLATE)
+    };
+  }
+
+  function writeLocalListsBackup(db) {
+    try {
+      const safeLists = (db?.lists || []).map((l) => ({
+        id: String(l.id || ""),
+        name: String(l.name || ""),
+        isSystem: Boolean(l.isSystem),
+        items: Array.isArray(l.items) ? l.items.map((it) => ({
+          id: String(it.id || ""),
+          title: String(it.title || ""),
+          originalTitle: String(it.originalTitle || ""),
+          posterUrl: String(it.posterUrl || ""),
+          kind: String(it.kind || ""),
+          year: it.year ?? null,
+          score: it.score ?? null,
+          episodes: it.episodes ?? null,
+          status: String(it.status || ""),
+          note: String(it.note || ""),
+          addedAt: it.addedAt || new Date().toISOString()
+        })) : []
+      }));
+      localStorage.setItem(STORAGE_LISTS_KEY, JSON.stringify({
+        version: 1,
+        updatedAt: db?.updatedAt || new Date().toISOString(),
+        lists: safeLists
+      }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function commitListsSnapshot(snapshot) {
+    if (!snapshot || !Array.isArray(snapshot.lists)) return listsRuntime.data;
+    listsRuntime.loaded = true;
+    listsRuntime.data = {
+      storageType: snapshot.storageType || "local-data",
+      fileName: snapshot.fileName || "squadov-lists.json",
+      isExeFolder: Boolean(snapshot.isExeFolder),
+      updatedAt: snapshot.updatedAt || new Date().toISOString(),
+      lists: snapshot.lists
+    };
+    writeLocalListsBackup(listsRuntime.data);
+    if (!listsRuntime.data.lists.some((l) => l.id === listsRuntime.activeListId) && listsRuntime.data.lists[0]) {
+      listsRuntime.activeListId = listsRuntime.data.lists[0].id;
+    }
+    updateListsHeaderBadges();
+    window.dispatchEvent(new CustomEvent("sf:lists-updated", { detail: listsRuntime.data }));
+    return listsRuntime.data;
+  }
+
+  async function fetchLists(force = false) {
+    if (listsRuntime.loaded && !force) return listsRuntime.data;
+    try {
+      const resp = await fetch("/api/lists", { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      return commitListsSnapshot(json);
+    } catch {
+      const local = readLocalListsBackup();
+      listsRuntime.loaded = true;
+      listsRuntime.data = {
+        storageType: "local-storage",
+        fileName: "localStorage",
+        isExeFolder: false,
+        lists: local.lists
+      };
+      updateListsHeaderBadges();
+      window.dispatchEvent(new CustomEvent("sf:lists-updated", { detail: listsRuntime.data }));
+      return listsRuntime.data;
+    }
+  }
+
+  function getListsData() {
+    return listsRuntime.data;
+  }
+
+  function getAnimeMembership(animeId) {
+    const cleanId = String(animeId || "").trim();
+    if (!cleanId) return [];
+    return (listsRuntime.data?.lists || [])
+      .filter((l) => Array.isArray(l.items) && l.items.some((it) => String(it.id) === cleanId))
+      .map((l) => l.id);
+  }
+
+  function toListItemPayload(item, note) {
+    if (!item) return null;
+    const posterUrl = normalizePosterUrl(item.posterUrl || item.fallbackPosterUrl || "");
+    return {
+      id: String(item.id || ""),
+      title: String(item.title || item.originalTitle || ""),
+      originalTitle: String(item.originalTitle || ""),
+      posterUrl: posterUrl.startsWith("http") ? posterUrl : "",
+      kind: String(item.kind || ""),
+      year: item.year != null && Number.isFinite(Number(item.year)) ? Number(item.year) : null,
+      score: item.score != null && Number.isFinite(Number(item.score)) ? Number(item.score) : null,
+      episodes: item.episodes != null && Number.isFinite(Number(item.episodes)) ? Number(item.episodes) : null,
+      status: String(item.status || ""),
+      note: typeof note === "string" ? note : undefined
+    };
+  }
+
+  async function apiListsRequest(url, options = {}) {
+    const resp = await fetch(url, {
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers || {})
+      }
+    });
+    const json = await resp.json().catch(() => null);
+    if (!resp.ok || !json || json.ok === false) {
+      throw new Error(json?.error || `HTTP ${resp.status}`);
+    }
+    return json;
+  }
+
+  async function createCustomList(name) {
+    const clean = String(name || "").trim();
+    if (!clean) throw new Error("Empty name");
+    const json = await apiListsRequest("/api/lists/custom", {
+      method: "POST",
+      body: JSON.stringify({ name: clean })
+    });
+    const snap = commitListsSnapshot(json.data || json);
+    if (json.list?.id) listsRuntime.activeListId = json.list.id;
+    return snap;
+  }
+
+  async function renameList(listId, name) {
+    const clean = String(name || "").trim();
+    if (!clean) throw new Error("Empty name");
+    const json = await apiListsRequest(`/api/lists/${encodeURIComponent(listId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: clean })
+    });
+    return commitListsSnapshot(json);
+  }
+
+  async function deleteCustomList(listId) {
+    const json = await apiListsRequest(`/api/lists/${encodeURIComponent(listId)}`, {
+      method: "DELETE"
+    });
+    return commitListsSnapshot(json);
+  }
+
+  async function upsertAnimeInList(listId, item, note) {
+    const payload = toListItemPayload(item, note);
+    if (!payload || !payload.id) throw new Error("Missing anime ID");
+    const json = await apiListsRequest(`/api/lists/${encodeURIComponent(listId)}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    });
+    return commitListsSnapshot(json);
+  }
+
+  async function patchAnimeInList(listId, itemId, patch) {
+    const json = await apiListsRequest(`/api/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch)
+    });
+    return commitListsSnapshot(json);
+  }
+
+  async function removeAnimeFromList(listId, itemId) {
+    const json = await apiListsRequest(`/api/lists/${encodeURIComponent(listId)}/items/${encodeURIComponent(itemId)}`, {
+      method: "DELETE"
+    });
+    return commitListsSnapshot(json);
+  }
+
+  async function toggleAnimeInList(listId, item) {
+    const membership = getAnimeMembership(item?.id);
+    if (membership.includes(listId)) {
+      return await removeAnimeFromList(listId, item.id);
+    }
+    return await upsertAnimeInList(listId, item);
+  }
+
+  function exportListsJson() {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      lists: (listsRuntime.data?.lists || []).map((l) => ({
+        id: l.id,
+        name: l.name,
+        isSystem: Boolean(l.isSystem),
+        items: l.items || []
+      }))
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "squadov-lists.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function importListsJson(rawText, mode = "merge") {
+    const parsed = JSON.parse(rawText);
+    const rawLists = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.lists) ? parsed.lists : null);
+    if (!rawLists || rawLists.length === 0) {
+      throw new Error("Empty lists JSON");
+    }
+    const json = await apiListsRequest("/api/lists/import", {
+      method: "POST",
+      body: JSON.stringify({ lists: rawLists, mode })
+    });
+    return commitListsSnapshot(json);
+  }
+
+  function updateListsHeaderBadges() {
+    const uniqueIds = new Set();
+    for (const l of (listsRuntime.data?.lists || [])) {
+      for (const it of (l.items || [])) {
+        if (it?.id) uniqueIds.add(String(it.id));
+      }
+    }
+    const badge = document.getElementById("listsTotalBadge");
+    if (badge) {
+      badge.textContent = String(uniqueIds.size);
+      badge.classList.toggle("hidden", uniqueIds.size === 0);
+    }
+  }
+
+  function setListsFeedback(msg, isError = false) {
+    const el = document.getElementById("listsModalFeedback");
+    if (!el) return;
+    if (!msg) {
+      el.textContent = "";
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = msg;
+    el.classList.toggle("lists-feedback-error", Boolean(isError));
+    el.classList.remove("hidden");
+  }
+
+  function renderListsModalContent() {
+    const modal = document.getElementById("listsModal");
+    if (!modal) return;
+    const lang = loadLang();
+    const data = listsRuntime.data;
+    const lists = data?.lists || [];
+
+    const storageEl = document.getElementById("listsStorageInfo");
+    if (storageEl) {
+      const prefix = data.storageType === "exe-folder"
+        ? t(lang, "listsStorageExe")
+        : (data.storageType === "local-storage" ? t(lang, "listsStorageLocal") : t(lang, "listsStorageServer"));
+      storageEl.textContent = data.fileName && data.storageType !== "local-storage"
+        ? `💾 ${prefix} ${data.fileName}`
+        : `💾 ${prefix}`;
+    }
+
+    const quickBox = document.getElementById("listsQuickAddSection");
+    const quickTitle = document.getElementById("listsQuickAddTitle");
+    const quickPills = document.getElementById("listsQuickAddPills");
+    if (quickBox && quickTitle && quickPills) {
+      const fi = listsRuntime.focusItem;
+      if (fi && fi.id) {
+        quickBox.classList.remove("hidden");
+        quickTitle.textContent = `${t(lang, "listsQuickAddTitle")} «${fi.title || fi.originalTitle || fi.id}»`;
+        quickPills.innerHTML = "";
+        const memberSet = new Set(getAnimeMembership(fi.id));
+        for (const list of lists) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          const active = memberSet.has(list.id);
+          btn.className = `btn btn-sm ${active ? "btn-primary" : "btn-secondary"} list-quick-pill`;
+          btn.textContent = `${active ? "✓" : "+"} ${list.name}`;
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            try {
+              await toggleAnimeInList(list.id, fi);
+              setListsFeedback("");
+              renderListsModalContent();
+            } catch (err) {
+              setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+          quickPills.appendChild(btn);
+        }
+      } else {
+        quickBox.classList.add("hidden");
+      }
+    }
+
+    const tabsEl = document.getElementById("listsTabs");
+    if (tabsEl) {
+      tabsEl.innerHTML = "";
+      for (const list of lists) {
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = `source-tab list-tab-btn${list.id === listsRuntime.activeListId ? " active" : ""}`;
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = list.name;
+        const countBadge = document.createElement("span");
+        countBadge.className = "ping-badge ping-neutral";
+        countBadge.textContent = String((list.items || []).length);
+        tab.append(nameSpan, countBadge);
+        tab.addEventListener("click", () => {
+          listsRuntime.activeListId = list.id;
+          listsRuntime.renaming = false;
+          setListsFeedback("");
+          renderListsModalContent();
+        });
+        tabsEl.appendChild(tab);
+      }
+    }
+
+    const activeList = lists.find((l) => l.id === listsRuntime.activeListId) || lists[0];
+    const activeNameEl = document.getElementById("listsActiveName");
+    const activeCountEl = document.getElementById("listsActiveCount");
+    const renameBtn = document.getElementById("listsRenameBtn");
+    const renameForm = document.getElementById("listsRenameForm");
+    const renameInput = document.getElementById("listsRenameInput");
+    const deleteBtn = document.getElementById("listsDeleteBtn");
+
+    if (activeList) {
+      if (activeNameEl) {
+        activeNameEl.textContent = activeList.name;
+        activeNameEl.classList.toggle("hidden", listsRuntime.renaming);
+      }
+      if (activeCountEl) {
+        activeCountEl.textContent = `${(activeList.items || []).length} ${t(lang, "countSuffix")}`;
+      }
+      if (renameBtn) {
+        renameBtn.classList.toggle("hidden", listsRuntime.renaming);
+      }
+      if (renameForm && renameInput) {
+        renameForm.classList.toggle("hidden", !listsRuntime.renaming);
+        if (listsRuntime.renaming && document.activeElement !== renameInput) {
+          renameInput.value = activeList.name;
+        }
+      }
+      if (deleteBtn) {
+        deleteBtn.classList.toggle("hidden", Boolean(activeList.isSystem));
+      }
+    }
+
+    const itemsBox = document.getElementById("listsItemsContainer");
+    if (!itemsBox) return;
+    itemsBox.innerHTML = "";
+
+    const items = activeList?.items || [];
+    if (items.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "muted lists-empty-msg";
+      empty.textContent = t(lang, "emptyListMsg");
+      itemsBox.appendChild(empty);
+      return;
+    }
+
+    for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "list-item-row";
+
+      const link = document.createElement("a");
+      link.className = "list-item-main";
+      const lp = new URLSearchParams({ id: String(item.id) });
+      if (item.originalTitle || item.title) lp.set("title", item.originalTitle || item.title);
+      if (item.kind) lp.set("kind", item.kind);
+      if (item.year) lp.set("year", String(item.year));
+      if (item.episodes) lp.set("episodes", String(item.episodes));
+      if (item.status) lp.set("status", item.status);
+      link.href = `/watch.html?${lp.toString()}`;
+      link.addEventListener("click", () => {
+        saveTitlePreview(item);
+      });
+
+      const thumb = document.createElement("img");
+      thumb.className = "list-item-poster";
+      thumb.referrerPolicy = "no-referrer";
+      thumb.alt = item.title || "";
+      thumb.src = normalizePosterUrl(item.posterUrl) ||
+        "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='92'><rect width='100%25' height='100%25' fill='%23131a26'/></svg>";
+
+      const info = document.createElement("div");
+      info.className = "list-item-info";
+      const titleEl = document.createElement("div");
+      titleEl.className = "list-item-title";
+      titleEl.textContent = item.title || item.originalTitle || `#${item.id}`;
+      const metaEl = document.createElement("div");
+      metaEl.className = "muted list-item-meta";
+      const metaParts = [];
+      if (item.kind) metaParts.push(String(item.kind).toUpperCase());
+      if (item.year) metaParts.push(String(item.year));
+      if (item.episodes) metaParts.push(`${item.episodes} ${t(lang, "epShort")}`);
+      if (item.score != null) metaParts.push(`★ ${item.score}`);
+      metaEl.textContent = metaParts.join(" • ");
+      info.append(titleEl, metaEl);
+      link.append(thumb, info);
+
+      const controls = document.createElement("div");
+      controls.className = "list-item-controls";
+
+      const noteInput = document.createElement("input");
+      noteInput.type = "text";
+      noteInput.className = "text-input input-sm list-item-note";
+      noteInput.maxLength = 240;
+      noteInput.value = item.note || "";
+      noteInput.placeholder = t(lang, "notePh");
+      noteInput.addEventListener("change", async () => {
+        try {
+          await patchAnimeInList(activeList.id, item.id, { note: noteInput.value });
+          setListsFeedback("");
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+        }
+      });
+
+      const moveSelect = document.createElement("select");
+      moveSelect.className = "select-control select-sm list-item-move";
+      moveSelect.setAttribute("aria-label", t(lang, "moveListLabel"));
+      for (const optList of lists) {
+        const opt = document.createElement("option");
+        opt.value = optList.id;
+        opt.textContent = optList.name;
+        if (optList.id === activeList.id) opt.selected = true;
+        moveSelect.appendChild(opt);
+      }
+      moveSelect.addEventListener("change", async () => {
+        const destId = moveSelect.value;
+        if (!destId || destId === activeList.id) return;
+        try {
+          await patchAnimeInList(activeList.id, item.id, { targetListId: destId });
+          setListsFeedback("");
+          renderListsModalContent();
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+          moveSelect.value = activeList.id;
+        }
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn btn-secondary btn-sm";
+      delBtn.textContent = t(lang, "removeFromList");
+      delBtn.addEventListener("click", async () => {
+        delBtn.disabled = true;
+        try {
+          await removeAnimeFromList(activeList.id, item.id);
+          setListsFeedback("");
+          renderListsModalContent();
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+          delBtn.disabled = false;
+        }
+      });
+
+      controls.append(noteInput, moveSelect, delBtn);
+      row.append(link, controls);
+      itemsBox.appendChild(row);
+    }
+  }
+
+  async function openListsModal(options = {}) {
+    const modal = document.getElementById("listsModal");
+    if (!modal) return;
+    listsRuntime.focusItem = options.focusItem || null;
+    if (options.activeListId) listsRuntime.activeListId = options.activeListId;
+    listsRuntime.renaming = false;
+    setListsFeedback("");
+    modal.classList.remove("hidden");
+    renderListsModalContent();
+    await fetchLists(true);
+    renderListsModalContent();
+  }
+
+  function closeListsModal() {
+    const modal = document.getElementById("listsModal");
+    if (modal) modal.classList.add("hidden");
+    listsRuntime.focusItem = null;
+    listsRuntime.renaming = false;
+  }
+
+  function initListsUi() {
+    const openBtn = document.getElementById("openListsBtn");
+    const modal = document.getElementById("listsModal");
+    const closeBtn = document.getElementById("closeListsBtn");
+    const createForm = document.getElementById("createListForm");
+    const newNameInput = document.getElementById("newListNameInput");
+    const renameBtn = document.getElementById("listsRenameBtn");
+    const renameForm = document.getElementById("listsRenameForm");
+    const renameInput = document.getElementById("listsRenameInput");
+    const renameCancelBtn = document.getElementById("listsRenameCancelBtn");
+    const deleteBtn = document.getElementById("listsDeleteBtn");
+    const exportBtn = document.getElementById("listsExportBtn");
+    const importBtn = document.getElementById("listsImportBtn");
+    const importFile = document.getElementById("listsImportFile");
+
+    if (openBtn && !openBtn.dataset.bound) {
+      openBtn.dataset.bound = "1";
+      openBtn.addEventListener("click", () => openListsModal());
+    }
+    if (closeBtn && !closeBtn.dataset.bound) {
+      closeBtn.dataset.bound = "1";
+      closeBtn.addEventListener("click", closeListsModal);
+    }
+    if (modal && !modal.dataset.bound) {
+      modal.dataset.bound = "1";
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeListsModal();
+      });
+    }
+    if (createForm && newNameInput && !createForm.dataset.bound) {
+      createForm.dataset.bound = "1";
+      createForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const lang = loadLang();
+        const name = newNameInput.value.trim();
+        if (!name) return;
+        try {
+          await createCustomList(name);
+          newNameInput.value = "";
+          setListsFeedback("");
+          renderListsModalContent();
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+        }
+      });
+    }
+    if (renameBtn && !renameBtn.dataset.bound) {
+      renameBtn.dataset.bound = "1";
+      renameBtn.addEventListener("click", () => {
+        listsRuntime.renaming = true;
+        renderListsModalContent();
+        document.getElementById("listsRenameInput")?.focus();
+      });
+    }
+    if (renameCancelBtn && !renameCancelBtn.dataset.bound) {
+      renameCancelBtn.dataset.bound = "1";
+      renameCancelBtn.addEventListener("click", () => {
+        listsRuntime.renaming = false;
+        renderListsModalContent();
+      });
+    }
+    if (renameForm && renameInput && !renameForm.dataset.bound) {
+      renameForm.dataset.bound = "1";
+      renameForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const lang = loadLang();
+        const name = renameInput.value.trim();
+        if (!name) return;
+        try {
+          await renameList(listsRuntime.activeListId, name);
+          listsRuntime.renaming = false;
+          setListsFeedback("");
+          renderListsModalContent();
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+        }
+      });
+    }
+    if (deleteBtn && !deleteBtn.dataset.bound) {
+      deleteBtn.dataset.bound = "1";
+      deleteBtn.addEventListener("click", async () => {
+        const lang = loadLang();
+        if (!confirm(t(lang, "deleteListConfirm"))) return;
+        try {
+          await deleteCustomList(listsRuntime.activeListId);
+          listsRuntime.renaming = false;
+          setListsFeedback("");
+          renderListsModalContent();
+        } catch (err) {
+          setListsFeedback(`${t(lang, "listErrorPrefix")} ${err.message}`, true);
+        }
+      });
+    }
+    if (exportBtn && !exportBtn.dataset.bound) {
+      exportBtn.dataset.bound = "1";
+      exportBtn.addEventListener("click", () => exportListsJson());
+    }
+    if (importBtn && importFile && !importBtn.dataset.bound) {
+      importBtn.dataset.bound = "1";
+      importBtn.addEventListener("click", () => importFile.click());
+      importFile.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const lang = loadLang();
+        try {
+          const text = await file.text();
+          await importListsJson(text, "merge");
+          setListsFeedback(t(lang, "importListsSuccess"), false);
+          renderListsModalContent();
+        } catch {
+          setListsFeedback(t(lang, "importListsError"), true);
+        } finally {
+          importFile.value = "";
+        }
+      });
+    }
+
+    fetchLists();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initListsUi, { once: true });
+  } else {
+    initListsUi();
+  }
+
   window.SFCommon = {
     I18N,
     loadLang,
@@ -965,6 +1683,19 @@
     savePlayerPrefs,
     loadWatchDetailsCache,
     saveWatchDetailsCache,
-    prefetchTitleDetails
+    prefetchTitleDetails,
+    fetchLists,
+    getListsData,
+    getAnimeMembership,
+    createCustomList,
+    renameList,
+    deleteCustomList,
+    upsertAnimeInList,
+    patchAnimeInList,
+    removeAnimeFromList,
+    toggleAnimeInList,
+    openListsModal,
+    closeListsModal,
+    renderListsModalContent
   };
 })();

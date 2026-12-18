@@ -44,6 +44,11 @@
           <button type="button" class="lang-btn" data-lang="en">EN</button>
         </div>
 
+        <button type="button" class="btn btn-secondary btn-sm lists-open-btn" id="openListsBtn">
+          <span data-i18n="listsBtn">📋 Списки</span>
+          <span class="lists-total-badge hidden" id="listsTotalBadge">0</span>
+        </button>
+
         <a
           href="https://github.com/Ha1ne99/Squadov-Anime"
           class="icon-link-btn github-link-btn"
@@ -186,6 +191,57 @@
           </p>
           <button type="submit" class="btn btn-primary btn-sm" data-i18n="addPlayerSubmit">Добавить источник</button>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local Anime Lists Modal -->
+  <div class="modal-backdrop hidden" id="listsModal">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h3 data-i18n="listsModalTitle">Мои локальные списки</h3>
+        <button class="btn-icon" id="closeListsBtn" aria-label="Закрыть">✕</button>
+      </div>
+      <div class="modal-body lists-modal-body">
+        <div class="lists-toolbar">
+          <span class="lists-storage-badge" id="listsStorageInfo">💾 squadov-lists.json</span>
+          <div class="inline-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="listsExportBtn" data-i18n="exportJson">Экспорт JSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="listsImportBtn" data-i18n="importJson">Импорт JSON</button>
+            <input type="file" id="listsImportFile" class="hidden" accept=".json,application/json" />
+          </div>
+        </div>
+
+        <div class="lists-quick-add hidden" id="listsQuickAddSection">
+          <div class="lists-quick-title" id="listsQuickAddTitle"></div>
+          <div class="lists-quick-pills" id="listsQuickAddPills"></div>
+        </div>
+
+        <form class="lists-create-form" id="createListForm">
+          <input type="text" id="newListNameInput" class="text-input input-sm" maxlength="60" data-i18n-placeholder="createListPh" placeholder="Название своего списка..." required />
+          <button type="submit" class="btn btn-primary btn-sm" data-i18n="createListBtn">+ Создать</button>
+        </form>
+
+        <div class="source-tabs lists-tabs" id="listsTabs"></div>
+
+        <div class="lists-active-bar">
+          <div class="lists-active-title-wrap">
+            <strong class="lists-active-name" id="listsActiveName"></strong>
+            <span class="muted" id="listsActiveCount"></span>
+            <form class="lists-rename-form hidden" id="listsRenameForm">
+              <input type="text" id="listsRenameInput" class="text-input input-sm" maxlength="60" required />
+              <button type="submit" class="btn btn-primary btn-sm" data-i18n="saveBtn">Сохранить</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="listsRenameCancelBtn" data-i18n="cancelBtn">Отмена</button>
+            </form>
+          </div>
+          <div class="inline-row">
+            <button type="button" class="btn btn-secondary btn-sm" id="listsRenameBtn" data-i18n="renameListBtn">Переименовать</button>
+            <button type="button" class="btn btn-secondary btn-sm lists-delete-btn hidden" id="listsDeleteBtn" data-i18n="deleteListBtn">Удалить список</button>
+          </div>
+        </div>
+
+        <div class="lists-feedback hidden" id="listsModalFeedback"></div>
+        <div class="lists-items-container" id="listsItemsContainer"></div>
       </div>
     </div>
   </div>
